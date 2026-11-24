@@ -1,0 +1,67 @@
+{
+    "name": "derafu/symfony-sudo-bundle",
+    "description": "Derafu: Symfony Sudo Bundle - Sudo mode (re-authentication for sensitive actions) for Symfony applications",
+    "type": "symfony-bundle",
+    "homepage": "https://www.derafu.dev/docs/symfony/sudo-bundle",
+    "license": "MIT",
+    "authors": [
+        {
+            "name": "Esteban De La Fuente Rubio / Derafu",
+            "homepage": "https://www.derafu.dev"
+        }
+    ],
+    "support": {
+        "issues": "https://github.com/derafu/symfony-sudo-bundle/issues",
+        "source": "https://github.com/derafu/symfony-sudo-bundle"
+    },
+    "autoload": {
+        "psr-4": {
+            "Derafu\\SudoBundle\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "Derafu\\TestsSudoBundle\\": "tests/src/"
+        }
+    },
+    "require": {
+        "php": "^8.5",
+        "derafu/form": "dev-main",
+        "derafu/symfony-form-bundle": "dev-main",
+        "derafu/translation": "dev-main",
+        "symfony/asset-mapper": "^8.1",
+        "symfony/config": "^8.1",
+        "symfony/dependency-injection": "^8.1",
+        "symfony/framework-bundle": "^8.1",
+        "symfony/http-foundation": "^8.1",
+        "symfony/http-kernel": "^8.1",
+        "symfony/lock": "^8.1",
+        "symfony/password-hasher": "^8.1",
+        "symfony/rate-limiter": "^8.1",
+        "symfony/routing": "^8.1",
+        "symfony/security-bundle": "^8.1",
+        "symfony/twig-bundle": "^8.1",
+        "symfony/yaml": "^8.1"
+    },
+    "require-dev": {
+        "ext-xdebug": "*",
+        "friendsofphp/php-cs-fixer": "^3.95",
+        "phpstan/phpstan": "^2.3",
+        "phpunit/phpunit": "^13.4",
+        "scheb/2fa-bundle": "^8.6",
+        "scheb/2fa-totp": "^8.6",
+        "spomky-labs/otphp": "^11.0"
+    },
+    "suggest": {
+        "scheb/2fa-bundle": "Enables asking for the two-factor code to confirm sudo mode, together with scheb/2fa-totp.",
+        "scheb/2fa-totp": "Enables asking for the two-factor code to confirm sudo mode, together with scheb/2fa-bundle."
+    },
+    "scripts": {
+        "tests": "XDEBUG_MODE=coverage vendor/bin/phpunit --configuration=phpunit.xml",
+        "phpcs-fix": "vendor/bin/php-cs-fixer fix -v --config=php-cs-fixer.php",
+        "phpcs": "vendor/bin/php-cs-fixer fix -v --dry-run --diff --config=php-cs-fixer.php",
+        "phpstan": "vendor/bin/phpstan analyse --configuration=phpstan.neon --memory-limit=1G"
+    },
+    "minimum-stability": "dev",
+    "prefer-stable": true
+}

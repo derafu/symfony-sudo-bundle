@@ -1,0 +1,8 @@
+# The page that confirms the password. Import it from the routes of the
+# application, with the prefix that it needs:
+#
+#     derafu_sudo:
+#         resource: '@SudoBundle/resources/config/routes.yaml'
+derafu_sudo:
+    resource: '../../src/Controller/'
+    type: attribute

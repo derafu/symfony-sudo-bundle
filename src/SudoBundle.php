@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+/**
+ * Derafu: Symfony Sudo Bundle - Sudo mode (re-authentication for sensitive actions) for Symfony applications.
+ *
+ * Copyright (c) 2026 Esteban De La Fuente Rubio / Derafu <https://www.derafu.dev>
+ * Licensed under the MIT License.
+ * See LICENSE file for more details.
+ */
+
+namespace Derafu\SudoBundle;
+
+use Derafu\SudoBundle\Contract\SudoFactorInterface;
+use Derafu\SudoBundle\Service\SudoTarget;
+use Scheb\TwoFactorBundle\Security\TwoFactor\Provider\Totp\TotpAuthenticatorInterface;
+use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
+use Symfony\Component\Config\Definition\Processor;
+use Symfony\Component\DependencyInjection\ContainerBuilder;
+use Symfony\Component\DependencyInjection\Extension\ConfigurationExtensionInterface;
+use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
+use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
+
+/**
+ * Sudo mode: a time-limited state that means that the user proved their identity
+ * recently, which the actions marked with `#[RequiresSudo]` ask for.
+ */
+final class SudoBundle extends AbstractBundle
+{
+    protected string $extensionAlias = 'derafu_sudo';
+
+    /**
+     * Defines the configuration accepted under `derafu_sudo`.
+     */
+    public function configure(DefinitionConfigurator $definition): void
+    {
+        $definition->rootNode()
+            ->children()
+                // Seconds without an action that requires sudo mode before it
+                // expires: each action that requires it starts the window again.
+                ->integerNode('ttl')
+                    ->defaultValue(900)
+                    ->min(60)
+                ->end()
+                // Attempts to confirm the password that each user can make in an
+                // interval (seconds). Beyond that the session is closed.
+                ->arrayNode('attempts')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        ->integerNode('limit')->defaultValue(5)->min(1)->end()
+                        ->integerNode('interval')->defaultValue(900)->min(1)->end()
+                    ->end()
+                ->end()
+                // The Twig template that the confirmation page extends, with a
+                // `content` block and a `title` block.
+                ->stringNode('layout')
+                    ->defaultValue('@Sudo/layout.html.twig')
+                    ->cannotBeEmpty()
+                ->end()
+                // The route that the user is sent to when the session is closed
+                // for too many attempts. Without one, they are sent to `/`.
+                ->scalarNode('login_route')
+                    ->defaultNull()
+                ->end()
+                // Where the user goes after confirming the password when there is no
+                // better place: the request that asked for sudo mode was not a GET, and
+                // neither a route nor the page that it was sent from can be used.
+                ->stringNode('default_target')
+                    ->defaultValue('/')
+                    ->cannotBeEmpty()
+                    ->validate()
+                        ->ifTrue(static fn (string $target): bool => SudoTarget::local($target) === null)
+                        ->thenInvalid('The default target must be a path of the application: it starts with a single "/" and has no backslash or control character, got "%s".')
+                    ->end()
+                ->end()
+            ->end()
+        ;
+    }
+
+    /**
+     * Creates the limiter of Symfony that counts the attempts: the service
+     * `limiter.derafu_sudo` is what the code uses.
+     */
+    public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
+    {
+        $extension = $this->getContainerExtension();
+        if (!$extension instanceof ConfigurationExtensionInterface) {
+            return;
+        }
+
+        $configuration = $extension->getConfiguration([], $builder);
+        if ($configuration === null) {
+            return;
+        }
+
+        /** @var array{attempts: array{limit: int, interval: int}} $config */
+        $config = (new Processor())->processConfiguration($configuration, $builder->getExtensionConfig($this->extensionAlias));
+
+        // The script of the guard (`sudo_guard()`) is served by AssetMapper.
+        $container->extension('framework', [
+            'asset_mapper' => ['paths' => [$this->getPath() . '/assets' => '@derafu/sudo']],
+        ]);
+
+        $container->extension('framework', [
+            'rate_limiter' => [
+                'derafu_sudo' => [
+                    'policy' => 'sliding_window',
+                    // Without a lock the attempts that arrive together are not
+                    // counted one by one: it is required.
+                    'lock_factory' => 'lock.factory',
+                    'limit' => $config['attempts']['limit'],
+                    'interval' => $config['attempts']['interval'] . ' seconds',
+                ],
+            ],
+        ]);
+    }
+
+    /**
+     * Loads the services of the bundle with the validated configuration.
+     *
+     * The factor that asks for the code of the authenticator app is only loaded
+     * when the application has the packages of scheb for it.
+     *
+     * @param array{ttl: int, layout: string, login_route: string|null, default_target: non-empty-string} $config
+     */
+    public function loadExtension(array $config, ContainerConfigurator $configurator, ContainerBuilder $container): void
+    {
+        // Every service that implements SudoFactorInterface is a factor.
+        $container->registerForAutoconfiguration(SudoFactorInterface::class)->addTag('derafu_sudo.factor');
+
+        $configurator->import('../resources/config/symfony-sudo-bundle-services.yaml');
+        if (interface_exists(TotpAuthenticatorInterface::class)) {
+            $configurator->import('../resources/config/symfony-sudo-bundle-two-factor-services.yaml');
+        }
+
+        $parameters = $configurator->parameters();
+        $parameters->set('derafu.sudo.ttl', $config['ttl']);
+        $parameters->set('derafu.sudo.layout', $config['layout']);
+        $parameters->set('derafu.sudo.login_route', $config['login_route']);
+        $parameters->set('derafu.sudo.default_target', $config['default_target']);
+    }
+}

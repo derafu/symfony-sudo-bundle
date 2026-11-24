@@ -1,0 +1,24 @@
+# Loaded by SudoBundle. The parameters come from the validated derafu_sudo
+# configuration of the consuming application.
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+        public: false
+
+    Derafu\SudoBundle\Contract\SudoManagerInterface:
+        class: Derafu\SudoBundle\Service\SudoManager
+        arguments:
+            $sudoTtl: '%derafu.sudo.ttl%'
+
+    Derafu\SudoBundle\EventListener\SudoCheckListener: ~
+    Derafu\SudoBundle\EventListener\SudoOnLoginListener: ~
+    Derafu\SudoBundle\EventListener\SudoRedirectListener: ~
+    Derafu\SudoBundle\EventListener\SudoThrottleListener: ~
+    Derafu\SudoBundle\EventListener\SudoFactorsListener: ~
+
+    Derafu\SudoBundle\Controller\SudoController:
+        tags: ['controller.service_arguments']
+
+    Derafu\SudoBundle\Twig\SudoGuardExtension: ~
+    Derafu\SudoBundle\EventListener\SudoGuardListener: ~

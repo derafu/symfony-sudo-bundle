@@ -1,0 +1,4 @@
+# Translations of the exceptions of the sudo mode, ICU format. Domain: errors
+
+'The password or the verification code is not correct.': 'Modpas la oswa kòd verifikasyon an pa kòrèk.'
+'Too many attempts. Try again in {minutes} minutes.': 'Twòp tantativ. Eseye ankò nan {minutes} minit.'

@@ -1,0 +1,20 @@
+{
+    "name": "@derafu/symfony-sudo-bundle",
+    "private": true,
+    "type": "module",
+    "scripts": {
+        "test": "playwright test",
+        "test:matrix": "npm run test:turbo-none && npm run test:turbo-off && npm run test:turbo-on && npm run test:turbo-none:mounted && npm run test:turbo-off:mounted && npm run test:turbo-on:mounted",
+        "test:turbo-none": "SUDO_TURBO= playwright test",
+        "test:turbo-off": "SUDO_TURBO=off playwright test",
+        "test:turbo-on": "SUDO_TURBO=on playwright test",
+        "test:turbo-none:mounted": "SUDO_TURBO= SUDO_MOUNT_PATH=/admin playwright test",
+        "test:turbo-off:mounted": "SUDO_TURBO=off SUDO_MOUNT_PATH=/admin playwright test",
+        "test:turbo-on:mounted": "SUDO_TURBO=on SUDO_MOUNT_PATH=/admin playwright test"
+    },
+    "devDependencies": {
+        "@hotwired/turbo": "^8.0.23",
+        "@playwright/test": "1.65.1",
+        "bootstrap": "5.3.8"
+    }
+}

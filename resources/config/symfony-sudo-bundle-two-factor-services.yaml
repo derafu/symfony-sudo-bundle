@@ -1,0 +1,9 @@
+# Loaded by SudoBundle only when the application has scheb/2fa-totp: the factor
+# that asks for the code of the authenticator app to confirm sudo mode.
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+        public: false
+
+    Derafu\SudoBundle\Factor\TotpFactor: ~

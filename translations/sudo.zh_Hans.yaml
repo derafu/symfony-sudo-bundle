@@ -1,0 +1,10 @@
+# Translations of the sudo page. Domain: sudo
+
+'Confirm password': '确认密码'
+'Confirm your password': '确认您的密码'
+'Please confirm your password to continue.': '请确认您的密码以继续。'
+'Cancel': '取消'
+'Password confirmed. Repeat the action.': '密码已确认。请重复该操作。'
+'Confirm': '确认'
+'Incorrect password.': '密码不正确。'
+'Incorrect password or verification code.': '密码或验证码不正确。'

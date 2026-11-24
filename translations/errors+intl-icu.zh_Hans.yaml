@@ -1,0 +1,4 @@
+# Translations of the exceptions of the sudo mode, ICU format. Domain: errors
+
+'The password or the verification code is not correct.': '密码或验证码不正确。'
+'Too many attempts. Try again in {minutes} minutes.': '尝试次数过多。请在 {minutes} 分钟后重试。'
