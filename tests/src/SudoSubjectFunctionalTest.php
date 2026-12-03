@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Derafu\TestsSudoBundle;
 
 use Derafu\SudoBundle\Controller\SudoController;
+use Derafu\SudoBundle\DerafuSudoBundle;
 use Derafu\SudoBundle\Event\SudoFactorFailed;
 use Derafu\SudoBundle\Event\SudoPasswordChecking;
 use Derafu\SudoBundle\Event\SudoPasswordConfirmed;
@@ -31,7 +32,6 @@ use Derafu\SudoBundle\Factor\TotpFactor;
 use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\SudoBundle\Service\SudoTarget;
-use Derafu\SudoBundle\SudoBundle;
 use Derafu\SudoBundle\Twig\SudoGuardExtension;
 use Derafu\TestsSudoBundle\Fixture\EquatableUser;
 use Derafu\TestsSudoBundle\Fixture\StableIdUser;
@@ -43,7 +43,7 @@ use RuntimeException;
  * Sudo mode belongs to a user that the application keeps through a change of
  * their identifier (an email that they edit) when the user tells their stable id.
  */
-#[CoversClass(SudoBundle::class)]
+#[CoversClass(DerafuSudoBundle::class)]
 #[CoversClass(SudoTarget::class)]
 #[CoversClass(SudoGuardListener::class)]
 #[CoversClass(SudoSubject::class)]

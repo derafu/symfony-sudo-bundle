@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Derafu\TestsSudoBundle;
 
 use Derafu\SudoBundle\Controller\SudoController;
+use Derafu\SudoBundle\DerafuSudoBundle;
 use Derafu\SudoBundle\Event\SudoFactorFailed;
 use Derafu\SudoBundle\Event\SudoPasswordChecking;
 use Derafu\SudoBundle\Event\SudoPasswordConfirmed;
@@ -31,7 +32,6 @@ use Derafu\SudoBundle\Factor\TotpFactor;
 use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\SudoBundle\Service\SudoTarget;
-use Derafu\SudoBundle\SudoBundle;
 use Derafu\SudoBundle\Twig\SudoGuardExtension;
 use Derafu\TestsSudoBundle\Fixture\ProtectedController;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -46,7 +46,7 @@ use Symfony\Component\HttpFoundation\Session\Session;
  *
  * Each test uses its own user, so the limits of one do not reach the others.
  */
-#[CoversClass(SudoBundle::class)]
+#[CoversClass(DerafuSudoBundle::class)]
 #[CoversClass(SudoTarget::class)]
 #[CoversClass(SudoGuardListener::class)]
 #[CoversClass(SudoSubject::class)]

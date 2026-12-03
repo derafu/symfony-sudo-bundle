@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Derafu\TestsSudoBundle;
 
 use Derafu\SudoBundle\Controller\SudoController;
+use Derafu\SudoBundle\DerafuSudoBundle;
 use Derafu\SudoBundle\Event\SudoFactorFailed;
 use Derafu\SudoBundle\Event\SudoPasswordChecking;
 use Derafu\SudoBundle\Event\SudoPasswordConfirmed;
@@ -31,7 +32,6 @@ use Derafu\SudoBundle\Factor\TotpFactor;
 use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\SudoBundle\Service\SudoTarget;
-use Derafu\SudoBundle\SudoBundle;
 use Derafu\SudoBundle\Twig\SudoGuardExtension;
 use Derafu\TestsSudoBundle\Fixture\LinkAuthenticator;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -44,7 +44,7 @@ use Symfony\Component\HttpFoundation\Session\Session;
  * a user in a session recently, for that user only. Each case asks, through a
  * route that requires sudo, whether the session has it.
  */
-#[CoversClass(SudoBundle::class)]
+#[CoversClass(DerafuSudoBundle::class)]
 #[CoversClass(SudoTarget::class)]
 #[CoversClass(SudoGuardListener::class)]
 #[CoversClass(SudoSubject::class)]

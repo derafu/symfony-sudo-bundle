@@ -1,4 +1,4 @@
-# Loaded by SudoBundle. The parameters come from the validated derafu_sudo
+# Loaded by DerafuSudoBundle. The parameters come from the validated derafu_sudo
 # configuration of the consuming application.
 services:
     _defaults:

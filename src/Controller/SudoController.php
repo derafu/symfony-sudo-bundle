@@ -301,7 +301,7 @@ final class SudoController extends AbstractController
         ], static fn (?string $value): bool => $value !== null));
 
         return new Response(
-            $this->renderView('@Sudo/confirm.html.twig', [
+            $this->renderView('@DerafuSudo/confirm.html.twig', [
                 'layout' => $this->layout,
                 'form' => $this->loadForm(['action' => $action]),
                 'target' => $target,

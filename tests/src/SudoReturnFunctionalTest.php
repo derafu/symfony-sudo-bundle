@@ -13,6 +13,7 @@ declare(strict_types=1);
 namespace Derafu\TestsSudoBundle;
 
 use Derafu\SudoBundle\Controller\SudoController;
+use Derafu\SudoBundle\DerafuSudoBundle;
 use Derafu\SudoBundle\Event\SudoFactorFailed;
 use Derafu\SudoBundle\Event\SudoPasswordChecking;
 use Derafu\SudoBundle\Event\SudoPasswordConfirmed;
@@ -31,7 +32,6 @@ use Derafu\SudoBundle\Factor\TotpFactor;
 use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\SudoBundle\Service\SudoTarget;
-use Derafu\SudoBundle\SudoBundle;
 use Derafu\SudoBundle\Twig\SudoGuardExtension;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -41,7 +41,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
  * request that was rejected for lack of sudo mode and the page that the user comes
  * back to, which must never be an error because of the method of the request.
  */
-#[CoversClass(SudoBundle::class)]
+#[CoversClass(DerafuSudoBundle::class)]
 #[CoversClass(SudoGuardListener::class)]
 #[CoversClass(SudoSubject::class)]
 #[CoversClass(SudoFactorFailed::class)]

@@ -2,7 +2,7 @@
 # application, with the prefix that it needs:
 #
 #     derafu_sudo:
-#         resource: '@SudoBundle/resources/config/routes.yaml'
+#         resource: '@DerafuSudoBundle/resources/config/routes.yaml'
 derafu_sudo:
     resource: '../../src/Controller/'
     type: attribute

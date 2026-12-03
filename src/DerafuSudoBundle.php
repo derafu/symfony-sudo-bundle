@@ -26,7 +26,7 @@ use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
  * Sudo mode: a time-limited state that means that the user proved their identity
  * recently, which the actions marked with `#[RequiresSudo]` ask for.
  */
-final class SudoBundle extends AbstractBundle
+final class DerafuSudoBundle extends AbstractBundle
 {
     protected string $extensionAlias = 'derafu_sudo';
 
@@ -55,7 +55,7 @@ final class SudoBundle extends AbstractBundle
                 // The Twig template that the confirmation page extends, with a
                 // `content` block and a `title` block.
                 ->stringNode('layout')
-                    ->defaultValue('@Sudo/layout.html.twig')
+                    ->defaultValue('@DerafuSudo/layout.html.twig')
                     ->cannotBeEmpty()
                 ->end()
                 // The route that the user is sent to when the session is closed

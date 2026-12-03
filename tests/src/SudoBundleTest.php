@@ -13,10 +13,10 @@ declare(strict_types=1);
 namespace Derafu\TestsSudoBundle;
 
 use Derafu\SudoBundle\Controller\SudoController;
+use Derafu\SudoBundle\DerafuSudoBundle;
 use Derafu\SudoBundle\Factor\TotpFactor;
 use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoTarget;
-use Derafu\SudoBundle\SudoBundle;
 use Derafu\TestsSudoBundle\Fixture\Kernel;
 use Derafu\TestsSudoBundle\Fixture\PinFactor;
 use LogicException;
@@ -37,7 +37,7 @@ use Symfony\Component\RateLimiter\Storage\CacheStorage;
 /**
  * Boots the bundle in a real application with the configuration of each case.
  */
-#[CoversClass(SudoBundle::class)]
+#[CoversClass(DerafuSudoBundle::class)]
 #[UsesClass(SudoTarget::class)]
 #[UsesClass(SudoController::class)]
 #[UsesClass(SudoManager::class)]
@@ -76,7 +76,7 @@ final class SudoBundleTest extends TestCase
 
     public function testTheBundleHasTheExpectedRootPathAndConfigurationAlias(): void
     {
-        $bundle = new SudoBundle();
+        $bundle = new DerafuSudoBundle();
         self::assertSame(dirname(__DIR__, 2), $bundle->getPath());
         $extension = $bundle->getContainerExtension();
         self::assertNotNull($extension);
@@ -91,7 +91,7 @@ final class SudoBundleTest extends TestCase
             $container = $kernel->getContainer();
 
             self::assertSame(900, $container->getParameter('derafu.sudo.ttl'));
-            self::assertSame('@Sudo/layout.html.twig', $container->getParameter('derafu.sudo.layout'));
+            self::assertSame('@DerafuSudo/layout.html.twig', $container->getParameter('derafu.sudo.layout'));
             self::assertNull($container->getParameter('derafu.sudo.login_route'));
             self::assertSame('/', $container->getParameter('derafu.sudo.default_target'));
         } finally {

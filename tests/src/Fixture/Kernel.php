@@ -12,9 +12,9 @@ declare(strict_types=1);
 
 namespace Derafu\TestsSudoBundle\Fixture;
 
-use Derafu\FormBundle\FormBundle;
-use Derafu\SudoBundle\SudoBundle;
-use Derafu\TranslationBundle\TranslationBundle;
+use Derafu\FormBundle\DerafuFormBundle;
+use Derafu\SudoBundle\DerafuSudoBundle;
+use Derafu\TranslationBundle\DerafuTranslationBundle;
 use Psr\Log\NullLogger;
 use Scheb\TwoFactorBundle\SchebTwoFactorBundle;
 use Symfony\Bundle\FrameworkBundle\FrameworkBundle;
@@ -59,9 +59,9 @@ final class Kernel extends BaseKernel
         yield new SecurityBundle();
         yield new TwigBundle();
         yield new SchebTwoFactorBundle();
-        yield new FormBundle();
-        yield new TranslationBundle();
-        yield new SudoBundle();
+        yield new DerafuFormBundle();
+        yield new DerafuTranslationBundle();
+        yield new DerafuSudoBundle();
     }
 
     public function getProjectDir(): string
@@ -140,7 +140,7 @@ final class Kernel extends BaseKernel
 
     protected function configureRoutes(RoutingConfigurator $routes): void
     {
-        $routes->import('@SudoBundle/resources/config/routes.yaml')->prefix($this->mountPath);
+        $routes->import('@DerafuSudoBundle/resources/config/routes.yaml')->prefix($this->mountPath);
         $routes->import(__DIR__ . '/ProtectedController.php', 'attribute');
         $routes->import(__DIR__ . '/PageController.php', 'attribute');
         $routes->import(__DIR__ . '/BrowserController.php', 'attribute');
