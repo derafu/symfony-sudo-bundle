@@ -12,7 +12,7 @@ on:
 jobs:
   tests:
     name: Tests
-    timeout-minutes: 10
+    timeout-minutes: 30
     runs-on: ${{ matrix.os }}
     strategy:
       matrix:
@@ -47,6 +47,9 @@ jobs:
 
       - name: Run PHPUnit
         run: XDEBUG_MODE=coverage vendor/bin/phpunit --configuration=phpunit.xml
+
+      - name: Run Infection
+        run: XDEBUG_MODE=coverage vendor/bin/infection --threads=max --no-progress --with-uncovered
 
       - name: Set up Node.js
         uses: actions/setup-node@v4

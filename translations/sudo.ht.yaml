@@ -1,8 +1,7 @@
 # Translations of the sudo page. Domain: sudo
 
-'Confirm password': 'Konfime modpas'
-'Confirm your password': 'Konfime modpas ou'
-'Please confirm your password to continue.': 'Tanpri konfime modpas ou pou kontinye.'
+'Confirm your identity': 'Konfime idantite ou'
+'Confirm your identity to continue.': 'Tanpri konfime idantite ou pou kontinye.'
 'Cancel': 'Anile'
 'Password confirmed. Repeat the action.': 'Modpas la konfime. Repete aksyon an.'
 'Confirm': 'Konfime'

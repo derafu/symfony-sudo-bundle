@@ -149,6 +149,7 @@ final class Kernel extends BaseKernel
         $container->register(PasskeyUserRepository::class, PasskeyUserRepository::class)->setPublic(true);
         $container->register(MethodEventsRecorder::class, MethodEventsRecorder::class)->setAutoconfigured(true)->setPublic(true);
         $container->register(PinFactor::class, PinFactor::class)->setAutoconfigured(true);
+        $container->register(CodeMethod::class, CodeMethod::class)->setAutowired(true)->setAutoconfigured(true);
         $container->register(BrowserController::class, BrowserController::class)->setAutowired(true)->setAutoconfigured(true)->setPublic(true);
         $container->register(HeaderAuthenticator::class, HeaderAuthenticator::class);
         $container->register(LinkAuthenticator::class, LinkAuthenticator::class);
@@ -163,8 +164,5 @@ final class Kernel extends BaseKernel
         $routes->import(__DIR__ . '/ProtectedController.php', 'attribute');
         $routes->import(__DIR__ . '/PageController.php', 'attribute');
         $routes->import(__DIR__ . '/BrowserController.php', 'attribute');
-        // A route whose controller is a service id and not a class, as an
-        // application can declare it.
-        $routes->add('service_controller', '/service-controller')->controller('app.service_controller::save')->methods(['POST']);
     }
 }

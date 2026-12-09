@@ -184,6 +184,7 @@ final class SudoScriptFunctionalTest extends FunctionalTestCase
         $response = $this->confirm($user, $session, ['password' => self::PASSWORD], withToken: false);
 
         $this->assertSame(422, $response->getStatusCode());
+        $this->assertSame('The form is not valid or has expired. Reload the page and try again.', $this->decode($response)['error']);
         $this->assertSame(0, $this->sudoStatus($user, $session)['remaining']);
     }
 

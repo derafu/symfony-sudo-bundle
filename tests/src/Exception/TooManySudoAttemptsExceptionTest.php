@@ -15,6 +15,7 @@ namespace Derafu\TestsSudoBundle\Exception;
 use DateTimeImmutable;
 use Derafu\SudoBundle\Exception\TooManySudoAttemptsException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Translation\Loader\ArrayLoader;
 use Symfony\Component\Translation\Translator;
@@ -36,6 +37,29 @@ final class TooManySudoAttemptsExceptionTest extends TestCase
         $exception = TooManySudoAttemptsException::retryAt(new DateTimeImmutable('+90 seconds'));
 
         $this->assertSame('In 2 minutes', $exception->trans($this->createTranslator()));
+    }
+
+    /**
+     * @return iterable<string, array{int, int}>
+     */
+    public static function secondsLeft(): iterable
+    {
+        yield 'a minute and a second' => [61, 2];
+        yield 'two minutes' => [120, 2];
+        yield 'a second more' => [121, 3];
+    }
+
+    #[DataProvider('secondsLeft')]
+    public function testTheMinutesAreTheOnesThatStartedToRun(int $seconds, int $minutes): void
+    {
+        // The seconds are counted from now: the clock must not change while
+        // the exception is made.
+        do {
+            $now = time();
+            $exception = TooManySudoAttemptsException::retryAt(new DateTimeImmutable('@' . ($now + $seconds)));
+        } while (time() !== $now);
+
+        $this->assertSame('In ' . $minutes . ' minutes', $exception->trans($this->createTranslator()));
     }
 
     public function testTheMinutesAreAtLeastOne(): void

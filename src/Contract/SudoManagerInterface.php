@@ -30,9 +30,10 @@ use Symfony\Component\Security\Core\User\UserInterface;
  *   1. User clicks "Delete account" → controller has `#[RequiresSudo]`.
  *   2. `SudoCheckListener` fires → `isGranted()` returns false →
  *      throws `SudoRequiredException`.
- *   3. The bundle catches the exception → redirects to a password form.
- *   4. User submits password → controller calls
- *      `confirmPassword($user, $plain)`.
+ *   3. The bundle catches the exception → redirects to the page of sudo mode.
+ *   4. User submits the password → controller calls
+ *      `confirmPassword($user, $plain)`; or answers a method (a passkey) →
+ *      controller calls `confirmWith($user, $method, $response)`.
  *   5. On success: sudo timestamp refreshed → redirect back with a GET, to
  *      the action if it was a GET and to a page where the user can send it
  *      again if it was not (a request that is not a GET is never repeated).

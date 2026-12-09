@@ -133,6 +133,7 @@ final class SudoGuardListenerTest extends TestCase
         $html = '<form method="post" action="/profile/password" data-sudo-guard="off"></form>'
             . '<form method="post" action="/logout" data-sudo-guard></form>'
             . '<form data-sudo-guard method="post" action="/profile/password"></form>'
+            . '<form DATA-SUDO-GUARD method="post" action="/profile/password"></form>'
             . self::MARKER;
 
         $answer = $this->answer($html);
@@ -163,6 +164,7 @@ final class SudoGuardListenerTest extends TestCase
         yield 'with a query and a fragment' => ['/profile', '/profile/password?x=1#top', true];
         yield 'with entities in the query' => ['/profile', '/profile/password?a=1&amp;b=2', true];
         yield 'a URL of this host' => ['/profile', 'https://example.com/profile/password', true];
+        yield 'a URL of this host in capitals' => ['/profile', 'HTTPS://EXAMPLE.COM/profile/password', true];
         yield 'a URL without scheme of this host' => ['/profile', '//example.com/profile/password', true];
         yield 'a route with a parameter' => ['/profile', '/users/5/delete', true];
         yield 'all the actions of a controller' => ['/profile', '/settings/change', true];
@@ -192,20 +194,74 @@ final class SudoGuardListenerTest extends TestCase
         $this->assertSame($marked, str_contains($answer, '<script'), $answer);
     }
 
-    public function testTheBaseUrlOfTheApplicationIsTakenOffTheAction(): void
+    /**
+     * The application lives under `/app` (its front controller is
+     * `/app/index.php`), and other applications of the same host live out of it.
+     * The browser sends the form where its action says, against the URL of the
+     * page; only what lands under the base is of this application.
+     *
+     * @return iterable<string, array{string, string, string, bool}>
+     */
+    public static function actionsUnderABase(): iterable
+    {
+        // The URL of the page is under `/app`.
+        yield 'a path under the base' => ['/app/index.php', '/app/profile', '/app/profile/password', true];
+        yield 'a path under the base, with a query' => ['/app/index.php', '/app/profile', '/app/profile/password?x=1', true];
+        yield 'the base, which is the root of the application' => ['/app/index.php', '/app/profile', '/app', true];
+        yield 'the base with a slash' => ['/app/index.php', '/app/profile', '/app/', true];
+        yield 'a URL of this host under the base' => ['/app/index.php', '/app/profile', 'https://example.com/app/profile/password', true];
+        yield 'a URL without scheme under the base' => ['/app/index.php', '/app/profile', '//example.com/app/profile/password', true];
+        yield 'a relative path' => ['/app/index.php', '/app/profile', 'profile/password', true];
+        yield 'with dots that go out of the base and come back' => ['/app/index.php', '/app/profile', '../app/profile/password', true];
+        yield 'a path of another application of the host' => ['/app/index.php', '/app/profile', '/profile/password', false];
+        yield 'a path that only starts with the name of the base' => ['/app/index.php', '/app/profile', '/apples/save', false];
+        yield 'with dots that go out of the base' => ['/app/index.php', '/app/profile', '/app/../profile/password', false];
+        yield 'a relative path with dots that go out of the base' => ['/app/index.php', '/app/profile', '../other', false];
+        yield 'a URL of this host out of the base' => ['/app/index.php', '/app/profile', 'https://example.com/profile/password', false];
+        yield 'an action under the base that does not ask for sudo mode' => ['/app/index.php', '/app/profile', '/app/open/save', false];
+        // The URL of the page has the front controller: the web server sends the
+        // folder of it to the application too.
+        yield 'a path under the front controller' => ['/app/index.php', '/app/index.php/profile/page', '/app/index.php/profile/password', true];
+        yield 'the front controller' => ['/app/index.php', '/app/index.php/profile/page', '/app/index.php', true];
+        yield 'a path under the folder of the front controller' => ['/app/index.php', '/app/index.php/profile/page', '/app/profile/password', true];
+        yield 'a relative path under the front controller' => ['/app/index.php', '/app/index.php/profile/page', 'password', true];
+        yield 'with dots that go out of the front controller' => ['/app/index.php', '/app/index.php/profile/page', '../../other', true];
+        yield 'with dots that go out of the folder' => ['/app/index.php', '/app/index.php/profile/page', '../../../other', false];
+        yield 'a path out of the folder' => ['/app/index.php', '/app/index.php/profile/page', '/profile/password', false];
+        // The application is at the root, with the front controller in the URL.
+        yield 'at the root, a path under the front controller' => ['/index.php', '/index.php/profile', '/index.php/profile/password', true];
+        yield 'at the root, a path without the front controller' => ['/index.php', '/index.php/profile', '/profile/password', true];
+        yield 'at the root, a relative path' => ['/index.php', '/index.php/profile', 'other', true];
+        yield 'at the root, a path that only starts with the name of the front controller' => ['/index.php', '/index.php/profile', '/index.php-old/save', true];
+        yield 'at the root, a path that does not ask for sudo mode' => ['/index.php', '/index.php/profile', '/open/save', false];
+    }
+
+    #[DataProvider('actionsUnderABase')]
+    public function testOnlyTheActionsUnderTheBaseAreOfTheApplication(string $script, string $page, string $action, bool $marked): void
     {
         $request = new Request(server: [
-            'REQUEST_URI' => '/app/profile',
-            'SCRIPT_NAME' => '/app/index.php',
-            'SCRIPT_FILENAME' => '/var/www/app/index.php',
-            'PHP_SELF' => '/app/index.php',
+            'REQUEST_URI' => $page,
+            'SCRIPT_NAME' => $script,
+            'SCRIPT_FILENAME' => '/var/www' . $script,
+            'PHP_SELF' => $script,
             'HTTP_HOST' => 'example.com',
         ]);
-        $this->assertSame('/app', $request->getBaseUrl());
+        $router = new ArrayRouter([
+            'derafu_sudo_status' => ['/auth/sudo/status', ['GET'], SudoController::class . '::status'],
+            ['/', ['POST'], SensitiveController::class . '::change'],
+            ['/profile/password', ['POST'], BrowserController::class . '::password'],
+            ['/other', ['POST'], SensitiveController::class . '::change'],
+            // What `/apples/save` would be with `/app` taken off without a boundary.
+            ['/les/save', ['POST'], SensitiveController::class . '::change'],
+            // A path of the application that only starts with the name of the
+            // front controller.
+            ['/index.php-old/save', ['POST'], SensitiveController::class . '::change'],
+            ['/open/save', ['POST'], OpenController::class . '::save'],
+        ]);
 
-        $answer = $this->answer('<form method="post" action="/app/profile/password"></form><form method="post" action="/open/save"></form>' . self::MARKER, $request);
+        $answer = $this->answer('<form method="post" action="' . $action . '"></form>' . self::MARKER, $request, router: $router);
 
-        $this->assertSame('<form method="post" action="/app/profile/password" data-sudo-guard></form><form method="post" action="/open/save"></form>' . $this->script(), $answer);
+        $this->assertSame($marked, str_contains($answer, 'data-sudo-guard'), $answer);
     }
 
     /**
@@ -216,6 +272,7 @@ final class SudoGuardListenerTest extends TestCase
         yield 'DELETE when the application accepts it' => ['<input type="hidden" name="_method" value="DELETE">', true, true];
         yield 'in lower case' => ["<input name='_method' value='delete' type='hidden'>", true, true];
         yield 'with no quotes' => ['<input type=hidden name=_method value=DELETE>', true, true];
+        yield 'in capitals' => ['<INPUT TYPE="hidden" NAME="_method" VALUE="DELETE">', true, true];
         yield 'when the application does not accept it' => ['<input type="hidden" name="_method" value="DELETE">', false, false];
         yield 'a method that is not accepted' => ['<input type="hidden" name="_method" value="GET">', true, false];
         yield 'a method that is not valid' => ['<input type="hidden" name="_method" value="D3LETE">', true, false];

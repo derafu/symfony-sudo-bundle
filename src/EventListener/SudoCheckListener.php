@@ -27,7 +27,7 @@ use Symfony\Component\HttpKernel\KernelEvents;
  * carries the `#[RequiresSudo]` attribute and the sudo window has
  * expired, the listener throws `SudoRequiredException` — an
  * `AccessDeniedException` subclass that `SudoRedirectListener` answers
- * with a redirect to the page that confirms the password.
+ * with a redirect to the page of sudo mode.
  *
  * Runs at priority 0 (default). If the app needs to override or
  * decorate, it can register its own listener at a higher priority.

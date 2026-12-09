@@ -22,7 +22,9 @@ use Webauthn\PublicKeyCredentialUserEntity;
  * `web-auth/webauthn-symfony-bundle`), in memory: the tests add them.
  *
  * As a database, it keeps copies: what is changed in a passkey that it gave is
- * not kept until it is saved.
+ * not kept until it is saved. The passkeys of a user come by their id, as a
+ * query of Doctrine with `INDEX BY` gives them: the interface does not promise a
+ * list.
  */
 final class PasskeyRepository implements CredentialRecordRepositoryInterface, CanSaveCredentialRecord
 {
@@ -46,9 +48,9 @@ final class PasskeyRepository implements CredentialRecordRepositoryInterface, Ca
     public function findAllForUserEntity(PublicKeyCredentialUserEntity $publicKeyCredentialUserEntity): array
     {
         $records = [];
-        foreach ($this->records as $record) {
+        foreach ($this->records as $id => $record) {
             if ($record->userHandle === $publicKeyCredentialUserEntity->id) {
-                $records[] = clone $record;
+                $records[bin2hex($id)] = clone $record;
             }
         }
 

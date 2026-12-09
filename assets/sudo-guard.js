@@ -11,15 +11,16 @@
  *
  * It watches the forms that the server marked with `data-sudo-guard` (the ones
  * that send to an action that asks for sudo mode): the server decides which, this
- * script knows no route. When sudo mode is over, the password (and the second
- * factors of the user) are asked in a dialog, without leaving the page: what the
- * user typed, and the files they chose, stay where they are. Confirming only
+ * script knows no route. When sudo mode is over, the user confirms it in a
+ * dialog (with the password and their second factors, or with a method),
+ * without leaving the page: what the user typed, and the files they chose, stay
+ * where they are. Confirming only
  * starts sudo mode again, it never sends the form: the user sends it when it is
  * complete.
  *
  * Any element with `data-sudo-remaining` shows the time that is left, as mm:ss.
  * The dialog opens by itself when the time runs out only if sudo mode was running
- * when the page was shown: seeing a page never asks for the password.
+ * when the page was shown: seeing a page never asks for sudo mode.
  *
  * The dialog also has a button for each method of the user that the browser can
  * use (a passkey, see `sudo-methods.js`, which is loaded only for a user that has
@@ -27,7 +28,7 @@
  *
  * It works with the pages that the browser loads and with the ones that Turbo
  * shows. Without JavaScript, or if the server cannot be asked, the forms are sent
- * as usual and the server redirects to the page that confirms the password.
+ * as usual and the server redirects to the page of sudo mode.
  */
 const FORMS = 'form[data-sudo-guard]:not([data-sudo-guard="off"])';
 

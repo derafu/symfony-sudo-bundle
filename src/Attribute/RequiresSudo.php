@@ -16,14 +16,14 @@ use Attribute;
 
 /**
  * Marks a controller action (or an entire controller class) as
- * requiring "sudo mode" — the user must have confirmed their password
+ * requiring "sudo mode" — the user must have proved their identity
  * recently (within the `ttl` window). Each action that requires sudo
  * starts the window again.
  *
  * When the window has expired, the bundle's `SudoCheckListener` throws
  * a `SudoRequiredException` (an `AccessDeniedException` subclass) and the
- * bundle's `SudoRedirectListener` sends the user to the page that confirms
- * the password, which brings them back with a GET: a GET comes back to itself,
+ * bundle's `SudoRedirectListener` sends the user to the page of sudo mode,
+ * which brings them back with a GET: a GET comes back to itself,
  * and any other method is never repeated for the user (they come back to the
  * page of the action, or to the page that they sent it from, and are told to
  * repeat it). The page where the form is does not have to ask for sudo mode: the

@@ -41,7 +41,7 @@ use Symfony\Component\Routing\RouterInterface;
  * is left as its author wrote it.
  *
  * Nothing is lost when a form is not marked: the server protects the action
- * anyway and sends to the page that confirms the password.
+ * anyway and sends to the page of sudo mode.
  */
 final class SudoGuardListener
 {
@@ -168,7 +168,14 @@ final class SudoGuardListener
 
     /**
      * The path of the application that a form sends to, or null when it sends
-     * to another site.
+     * to another site or out of the application.
+     *
+     * The action is resolved as the browser does, against the full path of the
+     * page. When the application lives under a base (`/app`), only what is under
+     * it belongs to the application: the base itself, or the base followed by a
+     * `/`. The base is the one of the URL of the page (`/app/index.php` when the
+     * URL has the front controller) or the folder of the front controller
+     * (`/app`), which the web server also sends to the application.
      */
     private function path(Request $request, string $action): ?string
     {
@@ -189,12 +196,23 @@ final class SudoGuardListener
         }
 
         if ($path[0] !== '/') {
-            return $this->resolve(substr($request->getPathInfo(), 0, (int) strrpos($request->getPathInfo(), '/') + 1) . $path);
+            $page = $request->getBaseUrl() . $request->getPathInfo();
+            $path = substr($page, 0, (int) strrpos($page, '/') + 1) . $path;
         }
 
-        $base = $request->getBaseUrl();
+        $path = $this->resolve($path);
 
-        return $this->resolve($base !== '' && str_starts_with($path, $base) ? substr($path, strlen($base)) : $path);
+        foreach ([$request->getBaseUrl(), $request->getBasePath()] as $base) {
+            if ($path === $base) {
+                return '/';
+            }
+
+            if (str_starts_with($path, $base . '/')) {
+                return substr($path, strlen($base));
+            }
+        }
+
+        return null;
     }
 
     /**

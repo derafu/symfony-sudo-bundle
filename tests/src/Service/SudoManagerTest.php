@@ -164,6 +164,11 @@ final class SudoManagerTest extends TestCase
         $request->getSession()->set('_derafu_sudo.granted', time());
 
         $this->assertFalse($manager->isGranted());
+
+        // A grant of the user whose time is not a number.
+        $request->getSession()->set('_derafu_sudo.granted', ['user' => 'alice', 'at' => (string) time()]);
+
+        $this->assertSame(0, $manager->remaining());
     }
 
     public function testConfirmPasswordGrantsOnValidPassword(): void

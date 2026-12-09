@@ -36,6 +36,7 @@ use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\SudoBundle\Service\SudoTarget;
 use Derafu\SudoBundle\Twig\SudoGuardExtension;
+use Derafu\TestsSudoBundle\Fixture\CodeMethod;
 use Derafu\TestsSudoBundle\Fixture\MethodEventsRecorder;
 use Derafu\TestsSudoBundle\Fixture\Passkey;
 use Derafu\TestsSudoBundle\Fixture\UserProvider;
@@ -114,6 +115,7 @@ final class SudoPasskeyFunctionalTest extends FunctionalTestCase
         $options = $this->decode($response);
         $this->assertSame('required', $options['userVerification']);
         $this->assertIsArray($options['allowCredentials']);
+        $this->assertTrue(array_is_list($options['allowCredentials']), 'The browser expects a list.');
         $ids = array_column($options['allowCredentials'], 'id');
         sort($ids);
         $expected = [$this->base64Url($first->id), $this->base64Url($second->id)];
@@ -266,6 +268,8 @@ final class SudoPasskeyFunctionalTest extends FunctionalTestCase
 
         $this->assertStatus(429, $response);
         $this->assertSame('/auth/login', $this->decode($response)['redirect']);
+        $this->assertIsString($this->decode($response)['error']);
+        $this->assertStringStartsWith('Too many attempts.', $this->decode($response)['error']);
         $this->assertSame([], $session->all(), 'The session is closed.');
     }
 
@@ -394,8 +398,17 @@ final class SudoPasskeyFunctionalTest extends FunctionalTestCase
         $this->assertMatchesRegularExpression('~<form method="post" action="/auth/sudo/method/passkey\?_target=/protected"[^>]*data-sudo-method="passkey" data-sudo-challenge="' . preg_quote(self::CHALLENGE, '~') . '" hidden>~', $page);
         $this->assertMatchesRegularExpression('~<script type="module" src="/assets/@derafu/sudo/sudo-methods-[^"]+\.js"></script>~', $page);
         $this->assertStringContainsString('Use a passkey', $page);
+        $this->assertStringContainsString('data-sudo-method-error hidden>' . self::WRONG . '</div>', $page);
 
-        $response = $this->sendPage($user, $session, '/auth/sudo/method/passkey?_target=%2Fprotected', $passkey->answer($this->challenge($user, $session)));
+        // The form is sent with its own token, as its script does.
+        if (preg_match('~data-sudo-method="passkey"[^>]*>\s*<input type="hidden" name="([^"]+)" value="([^"]+)">~', $page, $token) !== 1) {
+            $this->fail('The form of the passkey has no token.');
+        }
+        $this->assertSame('_csrf_token', $token[1]);
+        $response = $this->call('POST', '/auth/sudo/method/passkey?_target=%2Fprotected', $user, $session, [
+            'response' => $passkey->answer($this->challenge($user, $session)),
+            $token[1] => html_entity_decode($token[2]),
+        ]);
 
         $this->assertStatus(302, $response);
         $this->assertSame('/protected', $response->headers->get('Location'));
@@ -444,6 +457,30 @@ final class SudoPasskeyFunctionalTest extends FunctionalTestCase
         $this->assertStatus(302, $response);
         $this->assertSame('/auth/login', $response->headers->get('Location'));
         $this->assertNull($session->get(self::SUDO_KEY));
+        $flashes = $session->getFlashBag()->peek('danger');
+        $this->assertCount(1, $flashes);
+        $this->assertIsString($flashes[0]);
+        $this->assertStringStartsWith('Too many attempts.', $flashes[0]);
+    }
+
+    public function testTheUserHasEveryMethodOfTheApplication(): void
+    {
+        $user = $this->createUser('code-and-passkey');
+        $this->addPasskey($user);
+        $session = $this->openSession($user);
+
+        $status = $this->sudoStatus($user, $session);
+        $this->assertIsArray($status['methods']);
+        $this->assertSame(['code', 'passkey'], $this->sorted(array_column($status['methods'], 'name')));
+        $page = (string) $this->call('GET', '/auth/sudo', $user, $session)->getContent();
+        $this->assertStringContainsString('data-sudo-method="code"', $page);
+        $this->assertStringContainsString('data-sudo-method="passkey"', $page);
+
+        // The method of the application confirms as the passkey does.
+        $this->assertSame(['sent_to' => 'email'], $this->decode($this->call('GET', '/auth/sudo/method/code/challenge', $user, $session)));
+        $response = $this->call('POST', '/auth/sudo/method/code/confirm', $user, $session, ['response' => CodeMethod::CODE, '_csrf_token' => $this->token($user, $session)], ['HTTP_ACCEPT' => 'application/json']);
+        $this->assertStatus(200, $response);
+        $this->assertHasSudo($user, $session);
     }
 
     public function testThePageHasNoMethodsForAUserWithoutPasskeys(): void
@@ -541,5 +578,16 @@ final class SudoPasskeyFunctionalTest extends FunctionalTestCase
 
         /** @var array<string, mixed> $data */
         return $data;
+    }
+
+    /**
+     * @param array<mixed> $values
+     * @return list<mixed>
+     */
+    private function sorted(array $values): array
+    {
+        sort($values);
+
+        return $values;
     }
 }

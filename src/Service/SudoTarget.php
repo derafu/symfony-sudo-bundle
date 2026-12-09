@@ -13,8 +13,8 @@ declare(strict_types=1);
 namespace Derafu\SudoBundle\Service;
 
 /**
- * The paths of the application that the user can be sent to after confirming the
- * password.
+ * The paths of the application that the user can be sent to after confirming
+ * sudo mode.
  *
  * Only a path of this same application is accepted: it must start with a single
  * `/`. Anything else (`//host`, `/\host`, `https://host`, control characters) is

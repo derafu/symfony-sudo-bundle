@@ -1,5 +1,5 @@
-# The page that confirms the password. Import it from the routes of the
-# application, with the prefix that it needs:
+# The page of sudo mode, where the user confirms their identity. Import it
+# from the routes of the application, with the prefix that it needs:
 #
 #     derafu_sudo:
 #         resource: '@DerafuSudoBundle/resources/config/routes.yaml'

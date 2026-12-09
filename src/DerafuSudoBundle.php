@@ -45,8 +45,9 @@ final class DerafuSudoBundle extends AbstractBundle
                     ->defaultValue(900)
                     ->min(60)
                 ->end()
-                // Attempts to confirm the password that each user can make in an
-                // interval (seconds). Beyond that the session is closed.
+                // Attempts to confirm sudo mode (with the password or with a method)
+                // that each user can make in an interval (seconds). Beyond that the
+                // session is closed.
                 ->arrayNode('attempts')
                     ->addDefaultsIfNotSet()
                     ->children()
@@ -65,7 +66,7 @@ final class DerafuSudoBundle extends AbstractBundle
                 ->scalarNode('login_route')
                     ->defaultNull()
                 ->end()
-                // Where the user goes after confirming the password when there is no
+                // Where the user goes after confirming sudo mode when there is no
                 // better place: the request that asked for sudo mode was not a GET, and
                 // neither a route nor the page that it was sent from can be used.
                 ->stringNode('default_target')

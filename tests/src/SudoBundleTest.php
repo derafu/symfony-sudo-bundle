@@ -18,6 +18,7 @@ use Derafu\SudoBundle\Factor\TotpFactor;
 use Derafu\SudoBundle\Method\PasskeyMethod;
 use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoTarget;
+use Derafu\TestsSudoBundle\Fixture\CodeMethod;
 use Derafu\TestsSudoBundle\Fixture\Kernel;
 use Derafu\TestsSudoBundle\Fixture\PinFactor;
 use LogicException;
@@ -26,6 +27,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
+use Symfony\Component\AssetMapper\AssetMapperInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\FilesystemAdapter;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
@@ -193,14 +195,14 @@ final class SudoBundleTest extends TestCase
         }
     }
 
-    public function testThePasskeysAreAMethodWhenTheApplicationHasTheirBundle(): void
+    public function testThePasskeysAreAMethodBesidesTheOnesOfTheApplicationWhenItHasTheirBundle(): void
     {
-        $this->assertSame([PasskeyMethod::class], $this->methodsOf(new Kernel([])));
+        $this->assertSame([PasskeyMethod::class, CodeMethod::class], $this->methodsOf(new Kernel([])));
     }
 
-    public function testThereAreNoPasskeysWithoutTheirBundle(): void
+    public function testThereAreNoPasskeysWithoutTheirBundleButTheMethodsOfTheApplicationAre(): void
     {
-        $this->assertSame([], $this->methodsOf(new Kernel([], passkeys: false)));
+        $this->assertSame([CodeMethod::class], $this->methodsOf(new Kernel([], passkeys: false)));
     }
 
     /**
@@ -224,6 +226,7 @@ final class SudoBundleTest extends TestCase
                 self::assertIsObject($method);
                 $classes[] = $method::class;
             }
+            sort($classes);
 
             return $classes;
         } finally {
@@ -279,6 +282,58 @@ final class SudoBundleTest extends TestCase
         try {
             $this->expectException(InvalidConfigurationException::class);
             $kernel->boot();
+        } finally {
+            $kernel->shutdown();
+        }
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, int, int}>
+     */
+    public static function attempts(): iterable
+    {
+        yield 'the default ones' => [[], 5, 900];
+        yield 'the fewest that are accepted' => [['ttl' => 60, 'attempts' => ['limit' => 1, 'interval' => 1]], 1, 1];
+    }
+
+    /**
+     * @param array<string, mixed> $config
+     */
+    #[DataProvider('attempts')]
+    public function testTheLimiterCountsTheAttemptsOfTheConfiguration(array $config, int $limit, int $interval): void
+    {
+        $kernel = new Kernel($config);
+        try {
+            $kernel->boot();
+            $testContainer = $kernel->getContainer()->get('test.service_container');
+            self::assertInstanceOf(ContainerInterface::class, $testContainer);
+            $factory = $testContainer->get('limiter.derafu_sudo');
+            self::assertInstanceOf(RateLimiterFactoryInterface::class, $factory);
+            $limiter = $factory->create('someone');
+
+            self::assertTrue($limiter->consume($limit)->isAccepted(), 'The attempts of the limit are accepted.');
+            self::assertFalse($limiter->consume()->isAccepted(), 'One more is not.');
+            self::assertSame($interval, (new ReflectionProperty($limiter, 'interval'))->getValue($limiter));
+        } finally {
+            $kernel->shutdown();
+        }
+    }
+
+    public function testTheScriptsOfTheBundleArePublishedByAssetMapper(): void
+    {
+        $kernel = new Kernel([]);
+        try {
+            $kernel->boot();
+            $testContainer = $kernel->getContainer()->get('test.service_container');
+            self::assertInstanceOf(ContainerInterface::class, $testContainer);
+            $assets = $testContainer->get(AssetMapperInterface::class);
+            self::assertInstanceOf(AssetMapperInterface::class, $assets);
+
+            foreach (['sudo-guard.js', 'sudo-methods.js'] as $file) {
+                $asset = $assets->getAsset('@derafu/sudo/' . $file);
+                self::assertNotNull($asset, $file);
+                self::assertSame(realpath(dirname(__DIR__, 2) . '/assets/' . $file), realpath($asset->sourcePath));
+            }
         } finally {
             $kernel->shutdown();
         }

@@ -23,12 +23,13 @@ use Symfony\Component\Routing\Exception\ExceptionInterface;
 use Symfony\Component\Routing\RouterInterface;
 
 /**
- * Sends the user to the page that confirms the password when an action needs
- * sudo mode, with the path to come back to.
+ * Sends the user to the page of sudo mode when an action needs it, with the
+ * path to come back to.
  *
- * It only answers {@see SudoRequiredException}. A wrong password reaches the
- * code that confirms it ({@see \Derafu\SudoBundle\Controller\SudoController}),
- * which shows the form again with the error.
+ * It only answers {@see SudoRequiredException}. A wrong password (or a wrong
+ * answer of a method) reaches the code that confirms it
+ * ({@see \Derafu\SudoBundle\Controller\SudoController}), which shows the form
+ * again with the error.
  *
  * The user comes back with a GET, so the destination is a page where they can
  * go on, and a request that is not a GET is never repeated for them:
@@ -38,18 +39,18 @@ use Symfony\Component\Routing\RouterInterface;
  *     there (the page of the action).
  *   - Otherwise it comes back to the page that the user sent it from, if the
  *     browser said so (the `Referer`) and it is a page of this application.
- *   - Otherwise there is no destination, and the page that confirms the password
- *     sends the user to the default one (`derafu_sudo.default_target`).
+ *   - Otherwise there is no destination, and the page of sudo mode sends the
+ *     user to the default one (`derafu_sudo.default_target`).
  *
- * In the last cases the action did not run, and the page that confirms the
- * password is told (`_repeat`) to let the user know when they come back.
+ * In the last cases the action did not run, and the page of sudo mode is told
+ * (`_repeat`) to let the user know when they come back.
  */
 #[AsEventListener(event: KernelEvents::EXCEPTION, priority: 10)]
 final class SudoRedirectListener
 {
     /**
-     * The parameter of the page that confirms the password that tells that the
-     * request was not a GET, so it did not run and the user has to repeat it.
+     * The parameter of the page of sudo mode that tells that the request was
+     * not a GET, so it did not run and the user has to repeat it.
      */
     public const string REPEAT = '_repeat';
 
@@ -120,7 +121,7 @@ final class SudoRedirectListener
 
         $page = SudoTarget::local(($parts['path'] ?? '/') . (isset($parts['query']) ? '?' . $parts['query'] : ''));
 
-        // The page that confirms the password is not a page to come back to.
+        // The page of sudo mode is not a page to come back to.
         $sudo = $this->router->generate('derafu_sudo');
 
         return $page === null || $page === $sudo || str_starts_with($page, $sudo . '/') || str_starts_with($page, $sudo . '?') ? null : $page;

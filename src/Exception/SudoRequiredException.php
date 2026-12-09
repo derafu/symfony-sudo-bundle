@@ -20,7 +20,7 @@ use Symfony\Component\Security\Core\Exception\AccessDeniedException;
  * Extends `AccessDeniedException` so Symfony's security exception
  * handling (firewall entry points, access-denied handlers) picks it up
  * automatically. The bundle's `SudoRedirectListener` answers it with a
- * redirect to the page that confirms the password.
+ * redirect to the page of sudo mode, where the user confirms their identity.
  *
  * It says that an action needs sudo mode. It does not say that a password was
  * wrong: for that see `InvalidSudoCredentialsException`.
@@ -29,6 +29,6 @@ final class SudoRequiredException extends AccessDeniedException
 {
     public function __construct()
     {
-        parent::__construct('Sudo mode required. Please confirm your password.');
+        parent::__construct('Sudo mode required. Confirm your identity.');
     }
 }

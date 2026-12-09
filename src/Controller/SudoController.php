@@ -119,9 +119,9 @@ final class SudoController extends AbstractController
     }
 
     /**
-     * What a script needs to ask for the password without leaving the page: the
+     * What a script needs to confirm sudo mode without leaving the page: the
      * seconds that sudo mode has left (the window does not start again), the
-     * token of the form and the fields to ask for.
+     * token of the form, the fields to ask for and the methods of the user.
      */
     #[Route('/auth/sudo/status', name: 'derafu_sudo_status', methods: ['GET'])]
     public function status(): JsonResponse
@@ -156,7 +156,7 @@ final class SudoController extends AbstractController
                 // The script that answers the challenges of the methods.
                 'methods_script' => $methods !== [] ? $this->assetMapper->getPublicPath('@derafu/sudo/sudo-methods.js') : null,
                 'messages' => [
-                    'title' => $this->translator->trans('Confirm password', [], 'sudo'),
+                    'title' => $this->translator->trans('Confirm your identity', [], 'sudo'),
                     'confirm' => $this->translator->trans('Confirm', [], 'sudo'),
                     'cancel' => $this->translator->trans('Cancel', [], 'sudo'),
                     'error' => $this->incorrectCredentials(),
@@ -496,7 +496,7 @@ final class SudoController extends AbstractController
     }
 
     /**
-     * Returns the path to go back to after confirming the password.
+     * Returns the path to go back to after confirming sudo mode.
      *
      * Only a path of this same application is accepted (see {@see SudoTarget}),
      * and the default target is used instead of anything else.
