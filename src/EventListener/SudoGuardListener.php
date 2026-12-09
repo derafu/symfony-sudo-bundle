@@ -93,9 +93,7 @@ final class SudoGuardListener
      */
     private function mark(string $content, Request $request, int &$marked): string
     {
-        if (!preg_match_all('~<form\b[^>]*>~i', $content, $found, PREG_OFFSET_CAPTURE)) {
-            return $content;
-        }
+        preg_match_all('~<form\b[^>]*>~i', $content, $found, PREG_OFFSET_CAPTURE);
 
         $tags = $found[0];
         $positions = [];

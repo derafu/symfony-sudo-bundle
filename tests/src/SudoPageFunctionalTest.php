@@ -29,6 +29,7 @@ use Derafu\SudoBundle\Exception\SudoRejectedException;
 use Derafu\SudoBundle\Exception\SudoRequiredException;
 use Derafu\SudoBundle\Exception\TooManySudoAttemptsException;
 use Derafu\SudoBundle\Factor\TotpFactor;
+use Derafu\SudoBundle\Method\PasskeyMethod;
 use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\SudoBundle\Service\SudoTarget;
@@ -36,6 +37,7 @@ use Derafu\SudoBundle\Twig\SudoGuardExtension;
 use Derafu\TestsSudoBundle\Fixture\ProtectedController;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
 
@@ -60,6 +62,7 @@ use Symfony\Component\HttpFoundation\Session\Session;
 #[CoversClass(SudoThrottleListener::class)]
 #[CoversClass(SudoFactorsListener::class)]
 #[CoversClass(TotpFactor::class)]
+#[UsesClass(PasskeyMethod::class)]
 #[CoversClass(SudoPasswordChecking::class)]
 #[CoversClass(SudoPasswordConfirmed::class)]
 #[CoversClass(SudoPasswordFailed::class)]

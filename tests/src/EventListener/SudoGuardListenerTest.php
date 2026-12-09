@@ -18,25 +18,31 @@ use Derafu\TestsSudoBundle\Fixture\ArrayRouter;
 use Derafu\TestsSudoBundle\Fixture\BrowserController;
 use Derafu\TestsSudoBundle\Fixture\OpenController;
 use Derafu\TestsSudoBundle\Fixture\SensitiveController;
-use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 use ReflectionProperty;
+use Symfony\Component\AssetMapper\AssetMapper;
+use Symfony\Component\AssetMapper\AssetMapperCompiler;
 use Symfony\Component\AssetMapper\AssetMapperInterface;
+use Symfony\Component\AssetMapper\AssetMapperRepository;
+use Symfony\Component\AssetMapper\CompiledAssetMapperConfigReader;
+use Symfony\Component\AssetMapper\Factory\MappedAssetFactory;
+use Symfony\Component\AssetMapper\Path\PublicAssetsPathResolver;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpKernel\Controller\ControllerResolver;
 use Symfony\Component\HttpKernel\Event\ResponseEvent;
+use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 
 #[CoversClass(SudoGuardListener::class)]
-#[AllowMockObjectsWithoutExpectations]
 final class SudoGuardListenerTest extends TestCase
 {
     private const string MARKER = '<!--derafu-sudo-guard-->';
-
-    private const string SCRIPT = '<script type="module" src="/assets/sudo-guard-abc.js" data-sudo-status="/auth/sudo/status"></script>';
 
     protected function tearDown(): void
     {
@@ -69,7 +75,7 @@ final class SudoGuardListenerTest extends TestCase
         $html = '<body><form method="post" action="/profile/password"><input name="p"></form>' . self::MARKER . '</body>';
 
         $this->assertSame(
-            '<body><form method="post" action="/profile/password" data-sudo-guard><input name="p"></form>' . self::SCRIPT . '</body>',
+            '<body><form method="post" action="/profile/password" data-sudo-guard><input name="p"></form>' . $this->script() . '</body>',
             $this->answer($html)
         );
     }
@@ -87,7 +93,7 @@ final class SudoGuardListenerTest extends TestCase
             . '<form method="post" action="/profile/password" data-sudo-guard></form>'
             . '<form method="post" action="/logout"></form>'
             . '<form method="post" action="/settings/change" data-sudo-guard></form>'
-            . self::SCRIPT,
+            . $this->script(),
             $this->answer($html)
         );
     }
@@ -119,7 +125,7 @@ final class SudoGuardListenerTest extends TestCase
         $answer = $this->answer($tag . '</form>' . self::MARKER);
 
         $this->assertStringContainsString(' data-sudo-guard', $answer);
-        $this->assertStringContainsString(self::SCRIPT, $answer);
+        $this->assertStringContainsString($this->script(), $answer);
     }
 
     public function testAFormThatItsAuthorMarkedIsLeftAsItIs(): void
@@ -199,7 +205,7 @@ final class SudoGuardListenerTest extends TestCase
 
         $answer = $this->answer('<form method="post" action="/app/profile/password"></form><form method="post" action="/open/save"></form>' . self::MARKER, $request);
 
-        $this->assertSame('<form method="post" action="/app/profile/password" data-sudo-guard></form><form method="post" action="/open/save"></form>' . self::SCRIPT, $answer);
+        $this->assertSame('<form method="post" action="/app/profile/password" data-sudo-guard></form><form method="post" action="/open/save"></form>' . $this->script(), $answer);
     }
 
     /**
@@ -248,7 +254,7 @@ final class SudoGuardListenerTest extends TestCase
     public function testATagThatClosesItselfIsMarkedBeforeTheSlash(): void
     {
         $this->assertSame(
-            '<form method="post" action="/profile/password" data-sudo-guard/>' . self::SCRIPT,
+            '<form method="post" action="/profile/password" data-sudo-guard/>' . $this->script(),
             $this->answer('<form method="post" action="/profile/password"/>' . self::MARKER)
         );
     }
@@ -261,8 +267,8 @@ final class SudoGuardListenerTest extends TestCase
         $answer = $this->answer($html);
 
         $this->assertGreaterThan(3_000_000, strlen($html));
-        $this->assertSame(strlen($html) - strlen(self::MARKER) + strlen(' data-sudo-guard') + strlen(self::SCRIPT), strlen($answer));
-        $this->assertStringContainsString('<form method="post" action="/profile/password" data-sudo-guard></form>' . self::SCRIPT, $answer);
+        $this->assertSame(strlen($html) - strlen(self::MARKER) + strlen(' data-sudo-guard') + strlen($this->script()), strlen($answer));
+        $this->assertStringContainsString('<form method="post" action="/profile/password" data-sudo-guard></form>' . $this->script(), $answer);
     }
 
     public function testOnlyTheMainRequestIsAnswered(): void
@@ -278,7 +284,7 @@ final class SudoGuardListenerTest extends TestCase
             echo self::MARKER;
         });
 
-        $this->listener()(new ResponseEvent($this->createMock(HttpKernelInterface::class), new Request(), HttpKernelInterface::MAIN_REQUEST, $response));
+        $this->listener()(new ResponseEvent($this->kernel(), new Request(), HttpKernelInterface::MAIN_REQUEST, $response));
 
         $this->assertFalse($response->getContent());
     }
@@ -295,10 +301,7 @@ final class SudoGuardListenerTest extends TestCase
 
     public function testThereIsNoScriptWhenTheApplicationDoesNotPublishIt(): void
     {
-        $assets = $this->createMock(AssetMapperInterface::class);
-        $assets->method('getPublicPath')->willReturn(null);
-
-        $answer = $this->answer('<form method="post" action="/profile/password"></form>' . self::MARKER, assets: $assets);
+        $answer = $this->answer('<form method="post" action="/profile/password"></form>' . self::MARKER, assets: $this->assets(published: false));
 
         $this->assertSame('<form method="post" action="/profile/password" data-sudo-guard></form>', $answer);
     }
@@ -323,20 +326,50 @@ final class SudoGuardListenerTest extends TestCase
         ?AssetMapperInterface $assets = null,
     ): string {
         $response = new Response($html);
-        $this->listener($router, $assets)(new ResponseEvent($this->createMock(HttpKernelInterface::class), $request ?? Request::create('https://example.com/profile'), $type, $response));
+        $this->listener($router, $assets)(new ResponseEvent($this->kernel(), $request ?? Request::create('https://example.com/profile'), $type, $response));
 
         return (string) $response->getContent();
     }
 
     private function listener(?ArrayRouter $router = null, ?AssetMapperInterface $assets = null): SudoGuardListener
     {
-        if ($assets === null) {
-            $assets = $this->createMock(AssetMapperInterface::class);
-            $assets->method('getPublicPath')->willReturn('/assets/sudo-guard-abc.js');
-        }
         $router ??= $this->router();
 
-        return new SudoGuardListener($router, $router, $assets);
+        return new SudoGuardListener($router, $router, $assets ?? $this->assets());
+    }
+
+    /**
+     * The script that the listener puts in the page, with the URL of the status
+     * of the default router.
+     */
+    private function script(): string
+    {
+        return '<script type="module" src="' . $this->assets()->getPublicPath('@derafu/sudo/sudo-guard.js') . '" data-sudo-status="/auth/sudo/status"></script>';
+    }
+
+    /**
+     * The asset mapper of an application: it publishes the assets of the bundle,
+     * as the bundle configures it, or none.
+     */
+    private function assets(bool $published = true): AssetMapper
+    {
+        $root = dirname(__DIR__, 3);
+        // Without compilers: the listener only asks for the public path.
+        $compiler = new AssetMapperCompiler([], static fn (): AssetMapperInterface => throw new LogicException('There are no compilers.'));
+
+        return new AssetMapper(
+            new AssetMapperRepository($published ? [$root . '/assets' => '@derafu/sudo'] : [], $root),
+            new MappedAssetFactory(new PublicAssetsPathResolver('/assets/'), $compiler, $root . '/vendor'),
+            new CompiledAssetMapperConfigReader($root . '/var/no-compiled-assets'),
+        );
+    }
+
+    /**
+     * The kernel of the event: the listener does not use it.
+     */
+    private function kernel(): HttpKernel
+    {
+        return new HttpKernel(new EventDispatcher(), new ControllerResolver());
     }
 
     private function router(): ArrayRouter

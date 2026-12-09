@@ -19,7 +19,6 @@ use Derafu\SudoBundle\Exception\TooManySudoAttemptsException;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\TestsSudoBundle\Fixture\StableIdUser;
 use Derafu\TestsSudoBundle\Fixture\User;
-use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -31,7 +30,6 @@ use Symfony\Component\RateLimiter\Storage\InMemoryStorage;
 #[UsesClass(SudoPasswordConfirmed::class)]
 #[UsesClass(SudoSubject::class)]
 #[UsesClass(TooManySudoAttemptsException::class)]
-#[AllowMockObjectsWithoutExpectations]
 final class SudoThrottleListenerTest extends TestCase
 {
     public function testAcceptsAttemptsUntilTheLimit(): void

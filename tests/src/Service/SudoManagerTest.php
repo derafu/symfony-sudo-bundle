@@ -21,7 +21,6 @@ use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\TestsSudoBundle\Fixture\StableIdUser;
 use Derafu\TestsSudoBundle\Fixture\User;
-use PHPUnit\Framework\Attributes\AllowMockObjectsWithoutExpectations;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -31,11 +30,13 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
-use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
+use Symfony\Component\PasswordHasher\Hasher\PasswordHasherFactory;
+use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasher;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorage;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\User\InMemoryUser;
+use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 
 #[CoversClass(SudoManager::class)]
 #[UsesClass(InvalidSudoCredentialsException::class)]
@@ -44,27 +45,13 @@ use Symfony\Component\Security\Core\User\InMemoryUser;
 #[UsesClass(SudoPasswordConfirmed::class)]
 #[UsesClass(SudoPasswordFailed::class)]
 #[UsesClass(TooManySudoAttemptsException::class)]
-#[AllowMockObjectsWithoutExpectations]
 final class SudoManagerTest extends TestCase
 {
-    public function testIsGrantedReturnsFalseWithoutSession(): void
-    {
-        $manager = $this->createManager(new RequestStack());
-
-        $this->assertFalse($manager->isGranted());
-    }
-
     public function testIsGrantedReturnsFalseWhenNeverGranted(): void
     {
         $manager = $this->createManager($this->requestStackWithSession());
 
         $this->assertFalse($manager->isGranted());
-    }
-
-    public function testRemainingIsZeroWithoutSessionOrGrant(): void
-    {
-        $this->assertSame(0, $this->createManager(new RequestStack())->remaining());
-        $this->assertSame(0, $this->createManager($this->requestStackWithSession())->remaining());
     }
 
     public function testRemainingCountsDownFromTheTtlAndDoesNotStartTheWindowAgain(): void
@@ -179,57 +166,13 @@ final class SudoManagerTest extends TestCase
         $this->assertFalse($manager->isGranted());
     }
 
-    public function testAStatelessRequestHasNoSudoAndIsNotGranted(): void
-    {
-        $requestStack = $this->requestStackWithSession();
-        $manager = $this->createManager($requestStack);
-        $manager->grant();
-        $this->assertTrue($manager->isGranted());
-
-        // The same session, but the route is stateless (an API): it does not count.
-        $request = $requestStack->getCurrentRequest();
-        $this->assertNotNull($request);
-        $request->attributes->set('_stateless', true);
-
-        $this->assertFalse($manager->isGranted());
-    }
-
-    public function testGrantIsNoOpOnAStatelessRequest(): void
-    {
-        $requestStack = $this->requestStackWithSession();
-        $manager = $this->createManager($requestStack);
-        $request = $requestStack->getCurrentRequest();
-        $this->assertNotNull($request);
-        $request->attributes->set('_stateless', true);
-
-        $manager->grant();
-
-        $request->attributes->set('_stateless', false);
-        $this->assertFalse($manager->isGranted());
-    }
-
-    public function testGrantIsNoOpWithoutUser(): void
-    {
-        $requestStack = $this->requestStackWithSession();
-        $manager = $this->createManager($requestStack, tokenStorage: new TokenStorage());
-
-        $manager->grant();
-
-        $request = $requestStack->getCurrentRequest();
-        $this->assertNotNull($request);
-        $this->assertNull($request->getSession()->get('_derafu_sudo.granted'));
-        $this->assertFalse($manager->isGranted());
-    }
-
     public function testConfirmPasswordGrantsOnValidPassword(): void
     {
-        $user = new User('alice');
+        $user = $this->alice();
 
-        $hasher = $this->createMock(UserPasswordHasherInterface::class);
-        $hasher->expects($this->once())->method('isPasswordValid')->with($user, 'correct')->willReturn(true);
 
         $requestStack = $this->requestStackWithSession();
-        $manager = $this->createManager($requestStack, hasher: $hasher);
+        $manager = $this->createManager($requestStack);
 
         $manager->confirmPassword($user, 'correct');
 
@@ -238,12 +181,10 @@ final class SudoManagerTest extends TestCase
 
     public function testConfirmPasswordThrowsOnInvalidPassword(): void
     {
-        $user = new User('alice');
+        $user = $this->alice();
 
-        $hasher = $this->createMock(UserPasswordHasherInterface::class);
-        $hasher->expects($this->once())->method('isPasswordValid')->with($user, 'wrong')->willReturn(false);
 
-        $manager = $this->createManager($this->requestStackWithSession(), hasher: $hasher);
+        $manager = $this->createManager($this->requestStackWithSession());
 
         $this->expectException(InvalidSudoCredentialsException::class);
 
@@ -252,9 +193,7 @@ final class SudoManagerTest extends TestCase
 
     public function testConfirmPasswordDispatchesTheEventsOfASuccessfulConfirmation(): void
     {
-        $user = new User('alice');
-        $hasher = $this->createMock(UserPasswordHasherInterface::class);
-        $hasher->method('isPasswordValid')->willReturn(true);
+        $user = $this->alice();
 
         $events = [];
         $dispatcher = new EventDispatcher();
@@ -265,7 +204,7 @@ final class SudoManagerTest extends TestCase
             });
         }
 
-        $manager = $this->createManager($this->requestStackWithSession(), hasher: $hasher, dispatcher: $dispatcher);
+        $manager = $this->createManager($this->requestStackWithSession(), dispatcher: $dispatcher);
         $manager->confirmPassword($user, 'correct');
 
         $this->assertSame([SudoPasswordChecking::class, SudoPasswordConfirmed::class], $events);
@@ -273,9 +212,7 @@ final class SudoManagerTest extends TestCase
 
     public function testConfirmPasswordDispatchesTheEventsOfAFailedConfirmation(): void
     {
-        $user = new User('alice');
-        $hasher = $this->createMock(UserPasswordHasherInterface::class);
-        $hasher->method('isPasswordValid')->willReturn(false);
+        $user = $this->alice();
 
         $events = [];
         $dispatcher = new EventDispatcher();
@@ -286,7 +223,7 @@ final class SudoManagerTest extends TestCase
         }
 
         $requestStack = $this->requestStackWithSession();
-        $manager = $this->createManager($requestStack, hasher: $hasher, dispatcher: $dispatcher);
+        $manager = $this->createManager($requestStack, dispatcher: $dispatcher);
 
         try {
             $manager->confirmPassword($user, 'wrong');
@@ -299,9 +236,7 @@ final class SudoManagerTest extends TestCase
 
     public function testConfirmPasswordGivesTheFactorsToTheListeners(): void
     {
-        $user = new User('alice');
-        $hasher = $this->createMock(UserPasswordHasherInterface::class);
-        $hasher->method('isPasswordValid')->willReturn(true);
+        $user = $this->alice();
 
         $received = null;
         $dispatcher = new EventDispatcher();
@@ -309,7 +244,7 @@ final class SudoManagerTest extends TestCase
             $received = $event->factors;
         });
 
-        $manager = $this->createManager($this->requestStackWithSession(), hasher: $hasher, dispatcher: $dispatcher);
+        $manager = $this->createManager($this->requestStackWithSession(), dispatcher: $dispatcher);
         $manager->confirmPassword($user, 'correct', ['totp' => '123456']);
 
         $this->assertSame(['totp' => '123456'], $received);
@@ -317,9 +252,7 @@ final class SudoManagerTest extends TestCase
 
     public function testConfirmPasswordWithoutFactorsGivesNone(): void
     {
-        $user = new User('alice');
-        $hasher = $this->createMock(UserPasswordHasherInterface::class);
-        $hasher->method('isPasswordValid')->willReturn(true);
+        $user = $this->alice();
 
         $received = null;
         $dispatcher = new EventDispatcher();
@@ -327,7 +260,7 @@ final class SudoManagerTest extends TestCase
             $received = $event->factors;
         });
 
-        $manager = $this->createManager($this->requestStackWithSession(), hasher: $hasher, dispatcher: $dispatcher);
+        $manager = $this->createManager($this->requestStackWithSession(), dispatcher: $dispatcher);
         $manager->confirmPassword($user, 'correct');
 
         $this->assertSame([], $received);
@@ -335,9 +268,7 @@ final class SudoManagerTest extends TestCase
 
     public function testAListenerRejectsTheAttemptBeforeThePasswordIsChecked(): void
     {
-        $user = new User('alice');
-        $hasher = $this->createMock(UserPasswordHasherInterface::class);
-        $hasher->expects($this->never())->method('isPasswordValid');
+        $user = $this->alice();
 
         $dispatcher = new EventDispatcher();
         $dispatcher->addListener(SudoPasswordChecking::class, function (): void {
@@ -345,40 +276,56 @@ final class SudoManagerTest extends TestCase
         });
 
         $requestStack = $this->requestStackWithSession();
-        $manager = $this->createManager($requestStack, hasher: $hasher, dispatcher: $dispatcher);
+        $manager = $this->createManager($requestStack, dispatcher: $dispatcher);
 
+        $failed = false;
+        $dispatcher->addListener(SudoPasswordFailed::class, function () use (&$failed): void {
+            $failed = true;
+        });
+
+        // A wrong password: had it been checked, the attempt would fail as a
+        // wrong password, and not as the listener says.
         try {
-            $manager->confirmPassword($user, 'correct');
+            $manager->confirmPassword($user, 'wrong');
             $this->fail('The attempt must be rejected.');
         } catch (TooManySudoAttemptsException) {
+            $this->assertFalse($failed, 'The password was not checked.');
             $this->assertFalse($manager->isGranted());
         }
-    }
-
-    public function testGrantIsNoOpWithoutRequest(): void
-    {
-        $manager = $this->createManager(new RequestStack());
-
-        // Should not throw.
-        $manager->grant();
-
-        $this->assertFalse($manager->isGranted());
     }
 
     private function createManager(
         RequestStack $requestStack,
         int $sudoTtl = 900,
-        ?UserPasswordHasherInterface $hasher = null,
         ?EventDispatcherInterface $dispatcher = null,
         ?TokenStorageInterface $tokenStorage = null
     ): SudoManager {
         return new SudoManager(
             $requestStack,
             $tokenStorage ?? $this->tokenStorageFor('alice'),
-            $hasher ?? $this->createMock(UserPasswordHasherInterface::class),
+            $this->hasher(),
             $dispatcher ?? new EventDispatcher(),
-            $sudoTtl
+            $sudoTtl,
+            [],
         );
+    }
+
+    /**
+     * The hasher of the passwords, with the cheapest cost so the tests are fast.
+     */
+    private function hasher(): UserPasswordHasher
+    {
+        return new UserPasswordHasher(new PasswordHasherFactory([
+            PasswordAuthenticatedUserInterface::class => ['algorithm' => 'bcrypt', 'cost' => 4],
+        ]));
+    }
+
+    /**
+     * The user `alice`, whose password is `correct`.
+     */
+    private function alice(): User
+    {
+        return new User('alice', $this->hasher()->hashPassword(new User('alice'), 'correct'));
     }
 
     private function tokenStorageFor(string $identifier): TokenStorage

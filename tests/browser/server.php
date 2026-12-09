@@ -12,14 +12,20 @@ declare(strict_types=1);
 
 /**
  * The application of the browser tests, for `php -S`: the kernel of the tests with
- * the sessions of PHP, so a browser can log in, and the users that the tests use.
+ * the sessions of PHP, so a browser can log in, and the users that the tests use
+ * (the ones named `passkey...` have a passkey, the one of `passkey.pem`, which the
+ * virtual authenticator of the browser has too).
  */
 
 use Derafu\TestsSudoBundle\Fixture\Kernel;
+use Derafu\TestsSudoBundle\Fixture\Passkey;
+use Derafu\TestsSudoBundle\Fixture\PasskeyRepository;
+use Derafu\TestsSudoBundle\Fixture\PasskeyUserRepository;
 use Derafu\TestsSudoBundle\Fixture\User;
 use Derafu\TestsSudoBundle\Fixture\UserProvider;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\HttpFoundation\Request;
+use Webauthn\PublicKeyCredentialUserEntity;
 
 require dirname(__DIR__, 2) . '/vendor/autoload.php';
 
@@ -71,6 +77,20 @@ for ($number = 1; $number <= 80; $number++) {
     $users->add(new User('user' . $number, $hash));
 }
 $users->add(new User('pin1', $hash));
+
+// The passkey of each user `passkeyN`: its id is `passkey-N` and its user handle
+// `handle-passkeyN`, as the browser tests give them to the virtual authenticator.
+$passkeys = $container->get(PasskeyRepository::class);
+$passkeyUsers = $container->get(PasskeyUserRepository::class);
+if (!$passkeys instanceof PasskeyRepository || !$passkeyUsers instanceof PasskeyUserRepository) {
+    throw new RuntimeException('The passkeys of the tests are not there.');
+}
+$pem = (string) file_get_contents(dirname(__DIR__) . '/fixtures/passkey.pem');
+for ($number = 1; $number <= 10; $number++) {
+    $users->add(new User('passkey' . $number, $hash));
+    $passkeyUsers->add(PublicKeyCredentialUserEntity::create('passkey' . $number, 'handle-passkey' . $number, 'passkey' . $number));
+    $passkeys->saveCredentialRecord(Passkey::fromPem($pem, 'passkey-' . $number, 'handle-passkey' . $number)->record());
+}
 
 $request = Request::createFromGlobals();
 $response = $kernel->handle($request);

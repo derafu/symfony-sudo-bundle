@@ -1,0 +1,10 @@
+# Loaded by DerafuSudoBundle only when the application has
+# web-auth/webauthn-symfony-bundle: the method that confirms sudo mode with a
+# passkey of the user.
+services:
+    _defaults:
+        autowire: true
+        autoconfigure: true
+        public: false
+
+    Derafu\SudoBundle\Method\PasskeyMethod: ~

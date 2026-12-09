@@ -8,3 +8,6 @@
 'Confirm': 'Confirmar'
 'Incorrect password.': 'Contraseña incorrecta.'
 'Incorrect password or verification code.': 'Contraseña o código de verificación incorrectos.'
+'Identity confirmed. Repeat the action.': 'Identidad confirmada. Repite la acción.'
+'Your identity could not be confirmed.': 'No se pudo confirmar tu identidad.'
+'Use a passkey': 'Usar una passkey'

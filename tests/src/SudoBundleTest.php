@@ -15,6 +15,7 @@ namespace Derafu\TestsSudoBundle;
 use Derafu\SudoBundle\Controller\SudoController;
 use Derafu\SudoBundle\DerafuSudoBundle;
 use Derafu\SudoBundle\Factor\TotpFactor;
+use Derafu\SudoBundle\Method\PasskeyMethod;
 use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoTarget;
 use Derafu\TestsSudoBundle\Fixture\Kernel;
@@ -42,6 +43,7 @@ use Symfony\Component\RateLimiter\Storage\CacheStorage;
 #[UsesClass(SudoController::class)]
 #[UsesClass(SudoManager::class)]
 #[UsesClass(TotpFactor::class)]
+#[UsesClass(PasskeyMethod::class)]
 final class SudoBundleTest extends TestCase
 {
     /** @var array<array-key, mixed> */
@@ -186,6 +188,44 @@ final class SudoBundleTest extends TestCase
             sort($classes);
 
             self::assertSame([TotpFactor::class, PinFactor::class], $classes);
+        } finally {
+            $kernel->shutdown();
+        }
+    }
+
+    public function testThePasskeysAreAMethodWhenTheApplicationHasTheirBundle(): void
+    {
+        $this->assertSame([PasskeyMethod::class], $this->methodsOf(new Kernel([])));
+    }
+
+    public function testThereAreNoPasskeysWithoutTheirBundle(): void
+    {
+        $this->assertSame([], $this->methodsOf(new Kernel([], passkeys: false)));
+    }
+
+    /**
+     * The classes of the methods that the controller offers.
+     *
+     * @return list<string>
+     */
+    private function methodsOf(Kernel $kernel): array
+    {
+        try {
+            $kernel->boot();
+            $testContainer = $kernel->getContainer()->get('test.service_container');
+            self::assertInstanceOf(ContainerInterface::class, $testContainer);
+            $controller = $testContainer->get(SudoController::class);
+            self::assertInstanceOf(SudoController::class, $controller);
+
+            $methods = (new ReflectionProperty($controller, 'methods'))->getValue($controller);
+            self::assertIsIterable($methods);
+            $classes = [];
+            foreach ($methods as $method) {
+                self::assertIsObject($method);
+                $classes[] = $method::class;
+            }
+
+            return $classes;
         } finally {
             $kernel->shutdown();
         }

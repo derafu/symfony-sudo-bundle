@@ -21,6 +21,10 @@
  * The dialog opens by itself when the time runs out only if sudo mode was running
  * when the page was shown: seeing a page never asks for the password.
  *
+ * The dialog also has a button for each method of the user that the browser can
+ * use (a passkey, see `sudo-methods.js`, which is loaded only for a user that has
+ * a method), instead of the password.
+ *
  * It works with the pages that the browser loads and with the ones that Turbo
  * shows. Without JavaScript, or if the server cannot be asked, the forms are sent
  * as usual and the server redirects to the page that confirms the password.
@@ -197,7 +201,7 @@ export class SudoGuard {
             + '<div class="d-flex justify-content-end gap-2 mt-3">'
             + '<button type="button" class="btn btn-outline-secondary" data-cancel></button>'
             + '<button type="submit" class="btn btn-primary" data-confirm></button>'
-            + '</div></form>';
+            + '</div><div data-methods></div></form>';
         dialog.querySelector('[data-title]').textContent = status.messages.title;
         dialog.querySelector('[data-cancel]').textContent = status.messages.cancel;
         dialog.querySelector('[data-confirm]').textContent = status.messages.confirm;
@@ -235,22 +239,20 @@ export class SudoGuard {
                 event.preventDefault();
                 close(false);
             });
-            dialog.querySelector('form').addEventListener('submit', async (event) => {
-                event.preventDefault();
-                const body = new FormData();
-                for (const input of dialog.querySelectorAll('input')) {
-                    body.append(input.name, input.value);
-                }
+            // Sends a confirmation (of the password or of a method): true when
+            // it was accepted, false when the server rejected it and null when it
+            // could not be asked.
+            const send = async (url, body, failure) => {
                 body.append(status.csrf.field, status.csrf.token);
 
                 let response;
                 try {
-                    response = await fetch(status.confirm, { method: 'POST', body, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
+                    response = await fetch(url, { method: 'POST', body, headers: { Accept: 'application/json' }, credentials: 'same-origin' });
                 } catch {
-                    error.textContent = status.messages.error;
+                    error.textContent = failure;
                     error.hidden = false;
 
-                    return;
+                    return null;
                 }
                 const data = await response.json().catch(() => ({}));
 
@@ -259,20 +261,66 @@ export class SudoGuard {
                     this.render();
                     close(true);
 
-                    return;
+                    return true;
                 }
                 if (data.redirect) {
                     // Too many attempts: the session was closed.
                     location.assign(data.redirect);
 
-                    return;
+                    return true;
                 }
 
-                error.textContent = data.error ?? status.messages.error;
+                error.textContent = data.error ?? failure;
                 error.hidden = false;
-                dialog.querySelector('input[name="password"]').value = '';
-                dialog.querySelector('input[name="password"]').focus();
+
+                return false;
+            };
+
+            dialog.querySelector('form').addEventListener('submit', async (event) => {
+                event.preventDefault();
+                const body = new FormData();
+                for (const input of dialog.querySelectorAll('input')) {
+                    body.append(input.name, input.value);
+                }
+
+                if (await send(status.confirm, body, status.messages.error) === false) {
+                    dialog.querySelector('input[name="password"]').value = '';
+                    dialog.querySelector('input[name="password"]').focus();
+                }
             });
+
+            // The methods of the user: a button for each one that the browser
+            // can use. Without their script the dialog has the password only.
+            if (status.methods?.length && status.methods_script) {
+                import(status.methods_script).then((methods) => {
+                    for (const method of status.methods) {
+                        if (!methods.hasSudoMethod(method.name)) {
+                            continue;
+                        }
+                        const button = document.createElement('button');
+                        button.type = 'button';
+                        button.className = 'btn btn-outline-primary w-100 mt-3';
+                        button.dataset.sudoMethod = method.name;
+                        button.textContent = method.label;
+                        button.addEventListener('click', async () => {
+                            error.hidden = true;
+                            const body = new FormData();
+                            try {
+                                body.append('response', await methods.answerSudoMethod(method.name, method.challenge));
+                            } catch {
+                                // The user gave up, or the browser could not answer.
+                                error.textContent = status.messages.method_error;
+                                error.hidden = false;
+
+                                return;
+                            }
+
+                            await send(method.confirm, body, status.messages.method_error);
+                        });
+                        dialog.querySelector('[data-methods]').append(button);
+                    }
+                }, () => {});
+            }
         });
 
         document.body.append(dialog);

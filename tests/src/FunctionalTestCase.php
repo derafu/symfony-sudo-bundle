@@ -15,6 +15,9 @@ namespace Derafu\TestsSudoBundle;
 use Closure;
 use Derafu\TestsSudoBundle\Fixture\HeaderAuthenticator;
 use Derafu\TestsSudoBundle\Fixture\Kernel;
+use Derafu\TestsSudoBundle\Fixture\Passkey;
+use Derafu\TestsSudoBundle\Fixture\PasskeyRepository;
+use Derafu\TestsSudoBundle\Fixture\PasskeyUserRepository;
 use Derafu\TestsSudoBundle\Fixture\PasswordlessUser;
 use Derafu\TestsSudoBundle\Fixture\User;
 use Derafu\TestsSudoBundle\Fixture\UserProvider;
@@ -28,11 +31,13 @@ use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
 use Symfony\Component\HttpFoundation\Session\Storage\MockArraySessionStorage;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
+use Webauthn\CredentialRecord;
+use Webauthn\PublicKeyCredentialUserEntity;
 
 /**
- * What the functional tests have in common: the whole kernel, the users, the
- * requests of a session (with the cookie, so the firewall restores it) and the
- * forms with their CSRF token.
+ * What the functional tests have in common: the whole kernel, the users and
+ * their passkeys, the requests of a session (with the cookie, so the firewall
+ * restores it) and the forms with their CSRF token.
  */
 abstract class FunctionalTestCase extends TestCase
 {
@@ -168,6 +173,42 @@ abstract class FunctionalTestCase extends TestCase
         $data = $data instanceof Closure ? $data() : $data;
 
         return $this->call('POST', $postUri, $as, $session, $data + ['_csrf_token' => html_entity_decode($match[1])]);
+    }
+
+    /**
+     * Gives the user a passkey and returns it.
+     *
+     * @param non-empty-string $user
+     */
+    protected function addPasskey(string $user): Passkey
+    {
+        $users = self::service(PasskeyUserRepository::class);
+        $records = self::service(PasskeyRepository::class);
+        if (!$users instanceof PasskeyUserRepository || !$records instanceof PasskeyRepository) {
+            throw new RuntimeException('The repositories of the passkeys are not there.');
+        }
+
+        $entity = $users->findOneByUsername($user) ?? PublicKeyCredentialUserEntity::create($user, 'handle-' . $user, $user);
+        $users->add($entity);
+        $passkey = Passkey::create($entity->id);
+        $records->saveCredentialRecord($passkey->record());
+
+        return $passkey;
+    }
+
+    protected function record(Passkey $passkey): CredentialRecord
+    {
+        $records = self::service(PasskeyRepository::class);
+        $this->assertInstanceOf(PasskeyRepository::class, $records);
+        $record = $records->findOneByCredentialId($passkey->id);
+        $this->assertNotNull($record);
+
+        return $record;
+    }
+
+    protected function base64Url(string $value): string
+    {
+        return rtrim(strtr(base64_encode($value), '+/', '-_'), '=');
     }
 
     /**

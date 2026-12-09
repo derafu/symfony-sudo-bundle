@@ -19,12 +19,14 @@ use Derafu\Form\Contract\Loader\FormLoaderInterface;
 use Derafu\Form\Contract\Processor\FormDataProcessorInterface;
 use Derafu\SudoBundle\Contract\SudoFactorInterface;
 use Derafu\SudoBundle\Contract\SudoManagerInterface;
+use Derafu\SudoBundle\Contract\SudoMethodInterface;
 use Derafu\SudoBundle\EventListener\SudoRedirectListener;
 use Derafu\SudoBundle\Exception\InvalidSudoCredentialsException;
 use Derafu\SudoBundle\Exception\SudoRejectedException;
 use Derafu\SudoBundle\Exception\TooManySudoAttemptsException;
 use Derafu\SudoBundle\Service\SudoTarget;
 use Symfony\Bundle\FrameworkBundle\Controller\AbstractController;
+use Symfony\Component\AssetMapper\AssetMapperInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\HttpFoundation\JsonResponse;
@@ -40,7 +42,8 @@ use Symfony\Contracts\Translation\TranslatorInterface;
 /**
  * The page where the user confirms their password (and the second factors that
  * the application asks of them, see {@see SudoFactorInterface}) to open sudo mode
- * again.
+ * again, or confirms it with a method such as a passkey (see
+ * {@see SudoMethodInterface}).
  */
 #[IsGranted('IS_AUTHENTICATED_FULLY')]
 final class SudoController extends AbstractController
@@ -55,6 +58,11 @@ final class SudoController extends AbstractController
      */
     private const CSRF_TOKEN_ID = 'sudo';
 
+    /**
+     * The field with the answer of the browser to the challenge of a method.
+     */
+    private const METHOD_RESPONSE_FIELD = 'response';
+
     public function __construct(
         private readonly FormLoaderInterface $formLoader,
         private readonly FormDataProcessorInterface $formDataProcessor,
@@ -62,9 +70,13 @@ final class SudoController extends AbstractController
         private readonly TokenStorageInterface $tokenStorage,
         private readonly TranslatorInterface $translator,
         private readonly CsrfTokenManagerInterface $csrfTokenManager,
+        private readonly AssetMapperInterface $assetMapper,
         /** @var iterable<SudoFactorInterface> */
         #[AutowireIterator('derafu_sudo.factor')]
         private readonly iterable $factors,
+        /** @var iterable<SudoMethodInterface> */
+        #[AutowireIterator('derafu_sudo.method')]
+        private readonly iterable $methods,
         #[Autowire('%derafu.sudo.layout%')]
         private readonly string $layout,
         #[Autowire('%derafu.sudo.login_route%')]
@@ -123,6 +135,16 @@ final class SudoController extends AbstractController
             ];
         }
 
+        $methods = [];
+        foreach ($this->availableMethods() as $method) {
+            $methods[] = [
+                'name' => $method->name(),
+                'label' => $this->translator->trans($method->label(), [], 'sudo'),
+                'challenge' => $this->generateUrl('derafu_sudo_method_challenge', ['name' => $method->name()]),
+                'confirm' => $this->generateUrl('derafu_sudo_method_confirm', ['name' => $method->name()]),
+            ];
+        }
+
         return $this->json(
             [
                 'remaining' => $this->sudoManager->remaining(),
@@ -130,11 +152,15 @@ final class SudoController extends AbstractController
                 'csrf' => ['field' => FormInterface::DEFAULT_CSRF_FIELD_NAME, 'token' => $this->csrfTokenManager->getToken(self::CSRF_TOKEN_ID)],
                 'password_label' => $this->translator->trans('Password', [], 'sudo-forms'),
                 'factors' => $factors,
+                'methods' => $methods,
+                // The script that answers the challenges of the methods.
+                'methods_script' => $methods !== [] ? $this->assetMapper->getPublicPath('@derafu/sudo/sudo-methods.js') : null,
                 'messages' => [
                     'title' => $this->translator->trans('Confirm password', [], 'sudo'),
                     'confirm' => $this->translator->trans('Confirm', [], 'sudo'),
                     'cancel' => $this->translator->trans('Cancel', [], 'sudo'),
                     'error' => $this->incorrectCredentials(),
+                    'method_error' => $this->translator->trans('Your identity could not be confirmed.', [], 'sudo'),
                 ],
             ],
             headers: ['Cache-Control' => 'no-store, private'],
@@ -148,6 +174,70 @@ final class SudoController extends AbstractController
     public function confirm(Request $request): JsonResponse
     {
         $failure = $this->attempt($request);
+
+        if ($failure === null) {
+            return $this->json(['remaining' => $this->sudoManager->remaining()]);
+        }
+
+        if ($failure['closed']) {
+            return $this->json(['error' => $failure['error'], 'redirect' => $this->loginUrl()], Response::HTTP_TOO_MANY_REQUESTS);
+        }
+
+        return $this->json(['error' => $failure['error']], Response::HTTP_UNPROCESSABLE_ENTITY);
+    }
+
+    /**
+     * The challenge of a method, for the script that answers it in the browser.
+     * A method that the user does not have is not found.
+     */
+    #[Route('/auth/sudo/method/{name}/challenge', name: 'derafu_sudo_method_challenge', requirements: ['name' => '[a-z0-9-]+'], methods: ['GET'])]
+    public function methodChallenge(string $name): JsonResponse
+    {
+        $method = $this->availableMethod($name);
+
+        return $this->json(
+            $method->challenge($this->currentUser()),
+            headers: ['Cache-Control' => 'no-store, private'],
+        );
+    }
+
+    /**
+     * The confirmation with a method from the page: the answer is the same as
+     * the one of the password.
+     */
+    #[Route('/auth/sudo/method/{name}', name: 'derafu_sudo_method_process', requirements: ['name' => '[a-z0-9-]+'], methods: ['POST'])]
+    public function methodProcess(Request $request, string $name): Response
+    {
+        $method = $this->availableMethod($name);
+        $target = $this->resolveTarget($request);
+        $repeat = $this->mustRepeat($request);
+        $failure = $this->attemptWith($request, $method);
+
+        if ($failure === null) {
+            if ($repeat) {
+                $this->addFlash('info', $this->translator->trans('Identity confirmed. Repeat the action.', [], 'sudo'));
+            }
+
+            return $this->redirect($target);
+        }
+
+        if ($failure['closed']) {
+            $this->addFlash('danger', $failure['error']);
+
+            return $this->redirect($this->loginUrl());
+        }
+
+        return $this->renderForm($target, $repeat, $failure['error'], Response::HTTP_UNPROCESSABLE_ENTITY);
+    }
+
+    /**
+     * The confirmation with a method, for a script: the answer is JSON, the same
+     * as the one of the password.
+     */
+    #[Route('/auth/sudo/method/{name}/confirm', name: 'derafu_sudo_method_confirm', requirements: ['name' => '[a-z0-9-]+'], methods: ['POST'])]
+    public function methodConfirm(Request $request, string $name): JsonResponse
+    {
+        $failure = $this->attemptWith($request, $this->availableMethod($name));
 
         if ($failure === null) {
             return $this->json(['remaining' => $this->sudoManager->remaining()]);
@@ -189,18 +279,53 @@ final class SudoController extends AbstractController
 
         $reader = $result->getReader();
 
+        return $this->run($request, $this->incorrectCredentials(), fn () => $this->sudoManager->confirmPassword(
+            $user,
+            $reader->requireString('password'),
+            $this->readFactors($reader),
+        ));
+    }
+
+    /**
+     * Tries to confirm sudo mode with the answer that the request sent to the
+     * challenge of a method. It counts the same attempts as the password, and
+     * gives the same answers.
+     *
+     * @return array{error: string, closed: bool}|null
+     */
+    private function attemptWith(Request $request, SudoMethodInterface $method): ?array
+    {
+        $token = $request->request->get(FormInterface::DEFAULT_CSRF_FIELD_NAME);
+        if (!is_string($token) || !$this->csrfTokenManager->isValid(self::CSRF_TOKEN_ID, $token)) {
+            return ['error' => $this->translator->trans('The form is not valid or has expired. Reload the page and try again.', [], 'errors'), 'closed' => false];
+        }
+
+        $response = $request->request->get(self::METHOD_RESPONSE_FIELD);
+
+        return $this->run(
+            $request,
+            $this->translator->trans('Your identity could not be confirmed.', [], 'sudo'),
+            fn () => $this->sudoManager->confirmWith($this->currentUser(), $method->name(), is_string($response) ? $response : ''),
+        );
+    }
+
+    /**
+     * Runs a confirmation and turns what rejected it into the error to show.
+     *
+     * @param string $incorrect The error when what the user gave is not right.
+     * @param callable(): void $confirm
+     * @return array{error: string, closed: bool}|null
+     */
+    private function run(Request $request, string $incorrect, callable $confirm): ?array
+    {
         try {
-            $this->sudoManager->confirmPassword(
-                $user,
-                $reader->requireString('password'),
-                $this->readFactors($reader),
-            );
+            $confirm();
         } catch (InvalidSudoCredentialsException) {
-            return ['error' => $this->incorrectCredentials(), 'closed' => false];
+            return ['error' => $incorrect, 'closed' => false];
         } catch (SudoRejectedException $e) {
             return ['error' => $e->trans($this->translator), 'closed' => false];
         } catch (TooManySudoAttemptsException $e) {
-            // Whoever keeps trying passwords with an open session may be
+            // Whoever keeps trying passwords (or passkeys) with an open session may be
             // using a stolen one: the session is closed.
             $this->tokenStorage->setToken(null);
             $request->getSession()->invalidate();
@@ -295,10 +420,24 @@ final class SudoController extends AbstractController
         ?string $error = null,
         int $status = Response::HTTP_OK
     ): Response {
-        $action = $this->generateUrl('derafu_sudo_process', array_filter([
+        // The confirmation (with the password or with a method) comes back to
+        // the same target.
+        $query = array_filter([
             '_target' => $target,
             SudoRedirectListener::REPEAT => $repeat ? '1' : null,
-        ], static fn (?string $value): bool => $value !== null));
+        ], static fn (?string $value): bool => $value !== null);
+        $action = $this->generateUrl('derafu_sudo_process', $query);
+
+        // Each method is a form of its own, with a button that a script shows.
+        $methods = [];
+        foreach ($this->availableMethods() as $method) {
+            $methods[] = [
+                'name' => $method->name(),
+                'label' => $method->label(),
+                'action' => $this->generateUrl('derafu_sudo_method_process', ['name' => $method->name()] + $query),
+                'challenge' => $this->generateUrl('derafu_sudo_method_challenge', ['name' => $method->name()]),
+            ];
+        }
 
         return new Response(
             $this->renderView('@DerafuSudo/confirm.html.twig', [
@@ -306,9 +445,54 @@ final class SudoController extends AbstractController
                 'form' => $this->loadForm(['action' => $action]),
                 'target' => $target,
                 'error' => $error,
+                'methods' => $methods,
+                'csrf' => ['field' => FormInterface::DEFAULT_CSRF_FIELD_NAME, 'token' => $methods !== [] ? $this->csrfTokenManager->getToken(self::CSRF_TOKEN_ID) : ''],
+                'methods_script' => $methods !== [] ? $this->assetMapper->getPublicPath('@derafu/sudo/sudo-methods.js') : null,
+                'method_error' => $this->translator->trans('Your identity could not be confirmed.', [], 'sudo'),
             ]),
             $status,
         );
+    }
+
+    /**
+     * The user of the session: the routes are only for users that are logged in.
+     */
+    private function currentUser(): UserInterface
+    {
+        return $this->getUser() ?? throw $this->createAccessDeniedException();
+    }
+
+    /**
+     * The methods that the current user can confirm sudo mode with.
+     *
+     * @return list<SudoMethodInterface>
+     */
+    private function availableMethods(): array
+    {
+        $user = $this->currentUser();
+
+        $available = [];
+        foreach ($this->methods as $method) {
+            if ($method->isAvailableFor($user)) {
+                $available[] = $method;
+            }
+        }
+
+        return $available;
+    }
+
+    /**
+     * The method with that name, when the current user can use it.
+     */
+    private function availableMethod(string $name): SudoMethodInterface
+    {
+        foreach ($this->availableMethods() as $method) {
+            if ($method->name() === $name) {
+                return $method;
+            }
+        }
+
+        throw $this->createNotFoundException('There is no method "' . $name . '" for the user.');
     }
 
     /**

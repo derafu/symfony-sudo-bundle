@@ -13,10 +13,15 @@ declare(strict_types=1);
 namespace Derafu\SudoBundle\Service;
 
 use Derafu\SudoBundle\Contract\SudoManagerInterface;
+use Derafu\SudoBundle\Contract\SudoMethodInterface;
+use Derafu\SudoBundle\Event\SudoMethodChecking;
+use Derafu\SudoBundle\Event\SudoMethodConfirmed;
+use Derafu\SudoBundle\Event\SudoMethodFailed;
 use Derafu\SudoBundle\Event\SudoPasswordChecking;
 use Derafu\SudoBundle\Event\SudoPasswordConfirmed;
 use Derafu\SudoBundle\Event\SudoPasswordFailed;
 use Derafu\SudoBundle\Exception\InvalidSudoCredentialsException;
+use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\PasswordHasher\Hasher\UserPasswordHasherInterface;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
@@ -43,12 +48,17 @@ final class SudoManager implements SudoManagerInterface
 {
     private const SESSION_KEY = '_derafu_sudo.granted';
 
+    /**
+     * @param iterable<SudoMethodInterface> $methods
+     */
     public function __construct(
         private readonly RequestStack $requestStack,
         private readonly TokenStorageInterface $tokenStorage,
         private readonly UserPasswordHasherInterface $passwordHasher,
         private readonly EventDispatcherInterface $eventDispatcher,
-        private readonly int $sudoTtl
+        private readonly int $sudoTtl,
+        #[AutowireIterator('derafu_sudo.method')]
+        private readonly iterable $methods,
     ) {
     }
 
@@ -124,6 +134,39 @@ final class SudoManager implements SudoManagerInterface
         $this->grant();
 
         $this->eventDispatcher->dispatch(new SudoPasswordConfirmed($user));
+    }
+
+    public function confirmWith(UserInterface $user, string $method, string $response): void
+    {
+        // The listeners reject the attempt (account locked, too many attempts)
+        // by throwing, before the answer is verified.
+        $this->eventDispatcher->dispatch(new SudoMethodChecking($user, $method));
+
+        $found = $this->method($method);
+
+        if ($found === null || !$found->verify($user, $response)) {
+            $this->eventDispatcher->dispatch(new SudoMethodFailed($user, $method));
+
+            throw new InvalidSudoCredentialsException();
+        }
+
+        $this->grant();
+
+        $this->eventDispatcher->dispatch(new SudoMethodConfirmed($user, $method));
+    }
+
+    /**
+     * The method with that name, or null when there is none.
+     */
+    private function method(string $name): ?SudoMethodInterface
+    {
+        foreach ($this->methods as $method) {
+            if ($method->name() === $name) {
+                return $method;
+            }
+        }
+
+        return null;
     }
 
     /**

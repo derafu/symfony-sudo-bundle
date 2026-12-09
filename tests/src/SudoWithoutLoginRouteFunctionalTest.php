@@ -29,11 +29,13 @@ use Derafu\SudoBundle\Exception\SudoRejectedException;
 use Derafu\SudoBundle\Exception\SudoRequiredException;
 use Derafu\SudoBundle\Exception\TooManySudoAttemptsException;
 use Derafu\SudoBundle\Factor\TotpFactor;
+use Derafu\SudoBundle\Method\PasskeyMethod;
 use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\SudoBundle\Service\SudoTarget;
 use Derafu\SudoBundle\Twig\SudoGuardExtension;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 
 /**
  * An application that does not tell the bundle its login route: when the session
@@ -53,6 +55,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 #[CoversClass(SudoThrottleListener::class)]
 #[CoversClass(SudoFactorsListener::class)]
 #[CoversClass(TotpFactor::class)]
+#[UsesClass(PasskeyMethod::class)]
 #[CoversClass(SudoPasswordChecking::class)]
 #[CoversClass(SudoPasswordConfirmed::class)]
 #[CoversClass(SudoPasswordFailed::class)]

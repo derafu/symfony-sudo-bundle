@@ -8,3 +8,6 @@
 'Confirm': '确认'
 'Incorrect password.': '密码不正确。'
 'Incorrect password or verification code.': '密码或验证码不正确。'
+'Identity confirmed. Repeat the action.': '身份已确认。请重复该操作。'
+'Your identity could not be confirmed.': '无法确认您的身份。'
+'Use a passkey': '使用通行密钥'

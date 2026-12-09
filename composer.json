@@ -50,11 +50,13 @@
         "phpunit/phpunit": "^13.4",
         "scheb/2fa-bundle": "^8.9",
         "scheb/2fa-totp": "^8.9",
-        "spomky-labs/otphp": "^11.5"
+        "spomky-labs/otphp": "^11.6.0",
+        "web-auth/webauthn-symfony-bundle": "^5.3"
     },
     "suggest": {
         "scheb/2fa-bundle": "Enables asking for the two-factor code to confirm sudo mode, together with scheb/2fa-totp.",
-        "scheb/2fa-totp": "Enables asking for the two-factor code to confirm sudo mode, together with scheb/2fa-bundle."
+        "scheb/2fa-totp": "Enables asking for the two-factor code to confirm sudo mode, together with scheb/2fa-bundle.",
+        "web-auth/webauthn-symfony-bundle": "Enables confirming sudo mode with a passkey of the user."
     },
     "scripts": {
         "tests": "XDEBUG_MODE=coverage vendor/bin/phpunit --configuration=phpunit.xml",

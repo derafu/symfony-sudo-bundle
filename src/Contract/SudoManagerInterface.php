@@ -19,8 +19,9 @@ use Symfony\Component\Security\Core\User\UserInterface;
  * Manages the "sudo mode" window for sensitive operations.
  *
  * Sudo mode is a time-limited elevated state that proves the user
- * recently proved their identity in this session: by completing a login or
- * by confirming their password. It belongs to that user (another user in the
+ * recently proved their identity in this session: by completing a login, by
+ * confirming their password or with a method such as a passkey
+ * ({@see SudoMethodInterface}). It belongs to that user (another user in the
  * same session, as when impersonating, does not have it) and it is tracked
  * per-session — no database column required.
  *
@@ -49,7 +50,7 @@ interface SudoManagerInterface
 
     /**
      * Records that the current user proves their identity now. Called
-     * automatically by `confirmPassword()` on success, by the
+     * automatically by `confirmPassword()` and `confirmWith()` on success, by the
      * `SudoOnLoginListener` when a login completes and by the
      * `SudoCheckListener` on each action that requires sudo (the window slides).
      * It does nothing without a session or without a user.
@@ -87,4 +88,23 @@ interface SudoManagerInterface
         string $plainPassword,
         array $factors = []
     ): void;
+
+    /**
+     * Verifies the answer that the browser gave to the challenge of a method
+     * ({@see SudoMethodInterface}), instead of the password and its factors.
+     *
+     * Before verifying it, it dispatches
+     * {@see \Derafu\SudoBundle\Event\SudoMethodChecking}: a listener rejects the
+     * attempt by throwing an exception.
+     *
+     * On success: calls {@see grant()} and dispatches
+     * {@see \Derafu\SudoBundle\Event\SudoMethodConfirmed}.
+     * On failure (the answer is not right, or there is no method with that
+     * name): dispatches
+     * {@see \Derafu\SudoBundle\Event\SudoMethodFailed} and throws
+     * {@see \Derafu\SudoBundle\Exception\InvalidSudoCredentialsException}.
+     *
+     * @param non-empty-string $method The name of the method.
+     */
+    public function confirmWith(UserInterface $user, string $method, string $response): void;
 }

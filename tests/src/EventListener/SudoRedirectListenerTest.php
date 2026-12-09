@@ -25,9 +25,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\HttpFoundation\RedirectResponse;
 use Symfony\Component\HttpFoundation\Request;
+use Symfony\Component\HttpKernel\Controller\ControllerResolver;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\HttpKernel\HttpKernel;
 use Symfony\Component\HttpKernel\HttpKernelInterface;
 use Throwable;
 
@@ -166,7 +169,7 @@ final class SudoRedirectListenerTest extends TestCase
 
     private function event(Throwable $throwable, Request $request, ?ArrayRouter $router = null): ExceptionEvent
     {
-        $event = new ExceptionEvent($this->createStub(HttpKernelInterface::class), $request, HttpKernelInterface::MAIN_REQUEST, $throwable);
+        $event = new ExceptionEvent(new HttpKernel(new EventDispatcher(), new ControllerResolver()), $request, HttpKernelInterface::MAIN_REQUEST, $throwable);
 
         (new SudoRedirectListener($router ?? $this->router()))($event);
 

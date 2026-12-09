@@ -13,14 +13,16 @@ declare(strict_types=1);
 namespace Derafu\SudoBundle;
 
 use Derafu\SudoBundle\Contract\SudoFactorInterface;
+use Derafu\SudoBundle\Contract\SudoMethodInterface;
 use Derafu\SudoBundle\Service\SudoTarget;
 use Scheb\TwoFactorBundle\Security\TwoFactor\Provider\Totp\TotpAuthenticatorInterface;
+use Symfony\Component\Config\Definition\Configuration;
 use Symfony\Component\Config\Definition\Configurator\DefinitionConfigurator;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\DependencyInjection\ContainerBuilder;
-use Symfony\Component\DependencyInjection\Extension\ConfigurationExtensionInterface;
 use Symfony\Component\DependencyInjection\Loader\Configurator\ContainerConfigurator;
 use Symfony\Component\HttpKernel\Bundle\AbstractBundle;
+use Webauthn\Bundle\WebauthnBundle;
 
 /**
  * Sudo mode: a time-limited state that means that the user proved their identity
@@ -84,18 +86,12 @@ final class DerafuSudoBundle extends AbstractBundle
      */
     public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
     {
-        $extension = $this->getContainerExtension();
-        if (!$extension instanceof ConfigurationExtensionInterface) {
-            return;
-        }
-
-        $configuration = $extension->getConfiguration([], $builder);
-        if ($configuration === null) {
-            return;
-        }
-
+        // The configuration of the bundle, as its extension processes it.
         /** @var array{attempts: array{limit: int, interval: int}} $config */
-        $config = (new Processor())->processConfiguration($configuration, $builder->getExtensionConfig($this->extensionAlias));
+        $config = (new Processor())->processConfiguration(
+            new Configuration($this, $builder, $this->extensionAlias),
+            $builder->getExtensionConfig($this->extensionAlias),
+        );
 
         // The script of the guard (`sudo_guard()`) is served by AssetMapper.
         $container->extension('framework', [
@@ -120,7 +116,9 @@ final class DerafuSudoBundle extends AbstractBundle
      * Loads the services of the bundle with the validated configuration.
      *
      * The factor that asks for the code of the authenticator app is only loaded
-     * when the application has the packages of scheb for it.
+     * when the application has the packages of scheb for it, and the method of
+     * the passkeys only when it has the bundle of `web-auth/webauthn-symfony-bundle`
+     * (its repositories are what the method uses).
      *
      * @param array{ttl: int, layout: string, login_route: string|null, default_target: non-empty-string} $config
      */
@@ -128,10 +126,16 @@ final class DerafuSudoBundle extends AbstractBundle
     {
         // Every service that implements SudoFactorInterface is a factor.
         $container->registerForAutoconfiguration(SudoFactorInterface::class)->addTag('derafu_sudo.factor');
+        // And every service that implements SudoMethodInterface is a method.
+        $container->registerForAutoconfiguration(SudoMethodInterface::class)->addTag('derafu_sudo.method');
 
         $configurator->import('../resources/config/symfony-sudo-bundle-services.yaml');
         if (interface_exists(TotpAuthenticatorInterface::class)) {
             $configurator->import('../resources/config/symfony-sudo-bundle-two-factor-services.yaml');
+        }
+        $bundles = $container->getParameter('kernel.bundles');
+        if (is_array($bundles) && in_array(WebauthnBundle::class, $bundles, true)) {
+            $configurator->import('../resources/config/symfony-sudo-bundle-passkey-services.yaml');
         }
 
         $parameters = $configurator->parameters();

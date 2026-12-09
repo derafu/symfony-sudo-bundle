@@ -27,12 +27,13 @@ use Symfony\Component\HttpKernel\Kernel as BaseKernel;
 use Symfony\Component\Routing\Loader\Configurator\RoutingConfigurator;
 use Symfony\Component\Security\Core\User\PasswordAuthenticatedUserInterface;
 use Symfony\Component\Security\Http\Authenticator\Token\PostAuthenticationToken;
+use Webauthn\Bundle\WebauthnBundle;
 
 /**
  * A minimal application with the sudo bundle and what it needs: a firewall with
  * two logins (a header, and a link with no password), the remember-me cookie, the
- * impersonation and the two-factor authentication, and some routes that ask for
- * sudo mode. It is what the functional tests run.
+ * impersonation, the two-factor authentication and the passkeys, and some routes
+ * that ask for sudo mode. It is what the functional tests run.
  */
 final class Kernel extends BaseKernel
 {
@@ -43,12 +44,14 @@ final class Kernel extends BaseKernel
      * @param array<string, mixed> $framework The options of `framework` that the application sets besides its own.
      * @param bool $debug Debug mode: AssetMapper serves the assets, as the browser tests need.
      * @param string $mountPath Where the application imports the routes of the bundle ('' for the root).
+     * @param bool $passkeys Whether the application has the bundle of the passkeys (`web-auth/webauthn-symfony-bundle`).
      */
     public function __construct(
         private readonly array $bundleConfig = ['login_route' => 'login'],
         private readonly array $framework = [],
         bool $debug = false,
         private readonly string $mountPath = '',
+        private readonly bool $passkeys = true,
     ) {
         parent::__construct('test', $debug);
     }
@@ -59,6 +62,9 @@ final class Kernel extends BaseKernel
         yield new SecurityBundle();
         yield new TwigBundle();
         yield new SchebTwoFactorBundle();
+        if ($this->passkeys) {
+            yield new WebauthnBundle();
+        }
         yield new DerafuFormBundle();
         yield new DerafuTranslationBundle();
         yield new DerafuSudoBundle();
@@ -71,7 +77,7 @@ final class Kernel extends BaseKernel
 
     public function getCacheDir(): string
     {
-        return self::workDir() . '/cache/' . md5(serialize([$this->bundleConfig, $this->framework, $this->debug, $this->mountPath]));
+        return self::workDir() . '/cache/' . md5(serialize([$this->bundleConfig, $this->framework, $this->debug, $this->mountPath, $this->passkeys]));
     }
 
     public function getLogDir(): string
@@ -125,10 +131,23 @@ final class Kernel extends BaseKernel
             'totp' => ['enabled' => true, 'server_name' => 'test'],
         ]);
 
+        if ($this->passkeys) {
+            $container->loadFromExtension('webauthn', [
+                'credential_repository' => PasskeyRepository::class,
+                'user_repository' => PasskeyUserRepository::class,
+                // The origins of the passkeys: the one of the functional tests and
+                // the one of the server of the browser tests.
+                'allowed_origins' => ['https://localhost', 'http://localhost:8765'],
+            ]);
+        }
+
         $container->loadFromExtension('twig', ['default_path' => $this->getProjectDir() . '/tests/fixtures/templates']);
         $container->loadFromExtension('derafu_sudo', $this->bundleConfig);
 
         $container->register(UserProvider::class, UserProvider::class)->setPublic(true);
+        $container->register(PasskeyRepository::class, PasskeyRepository::class)->setPublic(true);
+        $container->register(PasskeyUserRepository::class, PasskeyUserRepository::class)->setPublic(true);
+        $container->register(MethodEventsRecorder::class, MethodEventsRecorder::class)->setAutoconfigured(true)->setPublic(true);
         $container->register(PinFactor::class, PinFactor::class)->setAutoconfigured(true);
         $container->register(BrowserController::class, BrowserController::class)->setAutowired(true)->setAutoconfigured(true)->setPublic(true);
         $container->register(HeaderAuthenticator::class, HeaderAuthenticator::class);
@@ -144,5 +163,8 @@ final class Kernel extends BaseKernel
         $routes->import(__DIR__ . '/ProtectedController.php', 'attribute');
         $routes->import(__DIR__ . '/PageController.php', 'attribute');
         $routes->import(__DIR__ . '/BrowserController.php', 'attribute');
+        // A route whose controller is a service id and not a class, as an
+        // application can declare it.
+        $routes->add('service_controller', '/service-controller')->controller('app.service_controller::save')->methods(['POST']);
     }
 }

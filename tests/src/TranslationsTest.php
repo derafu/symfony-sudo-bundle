@@ -41,6 +41,12 @@ final class TranslationsTest extends TestCase
         foreach (self::textsOf($root . '/templates/confirm.html.twig', "/'([^']+)'\\|trans\\(\\{\\}, 'sudo'\\)/") as $text) {
             $sudo[] = $text;
         }
+        // The text of the button of each method of the bundle.
+        foreach (glob($root . '/src/Method/*.php') ?: [] as $method) {
+            foreach (self::textsOf($method, "/function label\\(\\): string\\s*\\{\\s*return '([^']+)'/") as $text) {
+                $sudo[] = $text;
+            }
+        }
         yield 'sudo' => ['sudo', array_values(array_unique($sudo))];
 
         $forms = [];

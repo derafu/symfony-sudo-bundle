@@ -29,11 +29,13 @@ use Derafu\SudoBundle\Exception\SudoRejectedException;
 use Derafu\SudoBundle\Exception\SudoRequiredException;
 use Derafu\SudoBundle\Exception\TooManySudoAttemptsException;
 use Derafu\SudoBundle\Factor\TotpFactor;
+use Derafu\SudoBundle\Method\PasskeyMethod;
 use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\SudoBundle\Service\SudoTarget;
 use Derafu\SudoBundle\Twig\SudoGuardExtension;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpFoundation\Session\Session;
 
@@ -56,6 +58,7 @@ use Symfony\Component\HttpFoundation\Session\Session;
 #[CoversClass(SudoThrottleListener::class)]
 #[CoversClass(SudoFactorsListener::class)]
 #[CoversClass(TotpFactor::class)]
+#[UsesClass(PasskeyMethod::class)]
 #[CoversClass(SudoPasswordChecking::class)]
 #[CoversClass(SudoPasswordConfirmed::class)]
 #[CoversClass(SudoPasswordFailed::class)]
@@ -110,8 +113,12 @@ final class SudoScriptFunctionalTest extends FunctionalTestCase
         $this->assertNotSame('', $status['csrf']['token']);
         $this->assertSame('Password', $status['password_label']);
         $this->assertSame([['name' => 'pin', 'label' => 'PIN', 'options' => ['type' => 'password', 'autocomplete' => 'off']]], $status['factors']);
-        $this->assertSame(['title', 'confirm', 'cancel', 'error'], array_keys($status['messages']));
+        $this->assertSame(['title', 'confirm', 'cancel', 'error', 'method_error'], array_keys($status['messages']));
         $this->assertSame('Incorrect password or verification code.', $status['messages']['error']);
+        $this->assertSame('Your identity could not be confirmed.', $status['messages']['method_error']);
+        // The application of this test has no method besides the password.
+        $this->assertSame([], $status['methods']);
+        $this->assertNull($status['methods_script']);
     }
 
     public function testAUserWithoutFactorsIsOnlyAskedForThePassword(): void
@@ -241,11 +248,11 @@ final class SudoScriptFunctionalTest extends FunctionalTestCase
     }
 
     /**
-     * @return array{remaining: int, confirm: string, csrf: array{field: string, token: string}, password_label: string, factors: list<array{name: string, label: string, options: array<string, mixed>}>, messages: array{title: string, confirm: string, cancel: string, error: string}}
+     * @return array{remaining: int, confirm: string, csrf: array{field: string, token: string}, password_label: string, factors: list<array{name: string, label: string, options: array<string, mixed>}>, methods: list<array{name: string, label: string, challenge: string, confirm: string}>, methods_script: string|null, messages: array{title: string, confirm: string, cancel: string, error: string, method_error: string}}
      */
     private function sudoStatus(string $user, Session $session): array
     {
-        /** @var array{remaining: int, confirm: string, csrf: array{field: string, token: string}, password_label: string, factors: list<array{name: string, label: string, options: array<string, mixed>}>, messages: array{title: string, confirm: string, cancel: string, error: string}} $status */
+        /** @var array{remaining: int, confirm: string, csrf: array{field: string, token: string}, password_label: string, factors: list<array{name: string, label: string, options: array<string, mixed>}>, methods: list<array{name: string, label: string, challenge: string, confirm: string}>, methods_script: string|null, messages: array{title: string, confirm: string, cancel: string, error: string, method_error: string}} $status */
         $status = $this->decode($this->call('GET', '/auth/sudo/status', $user, $session, server: ['HTTP_ACCEPT' => 'application/json']));
 
         return $status;
