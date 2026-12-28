@@ -135,9 +135,6 @@ final class Kernel extends BaseKernel
             $container->loadFromExtension('webauthn', [
                 'credential_repository' => PasskeyRepository::class,
                 'user_repository' => PasskeyUserRepository::class,
-                // The origins of the passkeys: the one of the functional tests and
-                // the one of the server of the browser tests.
-                'allowed_origins' => ['https://localhost', 'http://localhost:8765'],
             ]);
         }
 
@@ -148,6 +145,7 @@ final class Kernel extends BaseKernel
         $container->register(PasskeyRepository::class, PasskeyRepository::class)->setPublic(true);
         $container->register(PasskeyUserRepository::class, PasskeyUserRepository::class)->setPublic(true);
         $container->register(MethodEventsRecorder::class, MethodEventsRecorder::class)->setAutoconfigured(true)->setPublic(true);
+        $container->register(FailedAttemptsRecorder::class, FailedAttemptsRecorder::class)->setAutoconfigured(true)->setPublic(true);
         $container->register(PinFactor::class, PinFactor::class)->setAutoconfigured(true);
         $container->register(CodeMethod::class, CodeMethod::class)->setAutowired(true)->setAutoconfigured(true);
         $container->register(BrowserController::class, BrowserController::class)->setAutowired(true)->setAutoconfigured(true)->setPublic(true);

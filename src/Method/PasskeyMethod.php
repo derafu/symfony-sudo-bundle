@@ -13,58 +13,56 @@ declare(strict_types=1);
 namespace Derafu\SudoBundle\Method;
 
 use Derafu\SudoBundle\Contract\SudoMethodInterface;
-use Exception;
 use LogicException;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
+use Symfony\Component\HttpKernel\Exception\HttpExceptionInterface;
 use Symfony\Component\Security\Core\User\UserInterface;
-use Symfony\Component\Serializer\Normalizer\NormalizerInterface;
-use Symfony\Component\Serializer\SerializerInterface;
-use Webauthn\AuthenticatorAssertionResponse;
-use Webauthn\AuthenticatorAssertionResponseValidator;
 use Webauthn\AuthenticatorSelectionCriteria;
 use Webauthn\Bundle\Repository\CanSaveCredentialRecord;
 use Webauthn\Bundle\Repository\CredentialRecordRepositoryInterface;
 use Webauthn\Bundle\Repository\PublicKeyCredentialUserEntityRepositoryInterface;
-use Webauthn\Bundle\Service\PublicKeyCredentialRequestOptionsFactory;
-use Webauthn\CredentialRecord;
-use Webauthn\PublicKeyCredential;
-use Webauthn\PublicKeyCredentialRequestOptions;
+use Webauthn\Bundle\Security\Authentication\Exception\WebauthnAuthenticationFailureException;
+use Webauthn\Bundle\Service\WebauthnOptionsResponse;
+use Webauthn\Bundle\Service\WebauthnResponseVerifier;
+use Webauthn\PublicKeyCredentialUserEntity;
 
 /**
- * The passkeys of the user, with `web-auth/webauthn-symfony-bundle`.
+ * The passkeys of the user, with `web-auth/webauthn-symfony-bundle`: its
+ * builder gives the challenge and keeps it in the session, and its verifier
+ * checks the answer.
  *
  * It uses the repositories that the application configured for that bundle
  * (`credential_repository` and `user_repository`): the user entity of a user is
  * the one whose name is the identifier of the user, as for the firewall of that
- * bundle. The options are the ones of the request profile `default`.
+ * bundle.
  *
  * The passkey must be one of the user, and the authenticator must verify the
  * user (a fingerprint, a face or a PIN): sudo mode proves that the person is
- * there, not only that the device is. The challenge is kept in the session and
- * it is used once. The counter of the passkey is saved when the repository can
- * save it ({@see CanSaveCredentialRecord}).
+ * there, not only that the device is. Each challenge is answered once. The
+ * answer comes from the page over HTTPS, or from one of the origins of
+ * `passkey.allowed_origins`. The counter of the passkey is saved when the
+ * repository can save it ({@see CanSaveCredentialRecord}).
  */
 final class PasskeyMethod implements SudoMethodInterface
 {
     /**
-     * The key of the session where the challenge waits for its answer.
+     * The scope of the challenges of sudo mode in the session: only an answer
+     * to one of them is checked here.
      */
-    private const string SESSION_KEY = '_derafu_sudo.passkey';
+    private const string SCOPE = 'derafu_sudo.passkey';
 
     /**
-     * The request profile of `web-auth/webauthn-symfony-bundle` that gives the
-     * options.
+     * @param list<non-empty-string> $allowedOrigins The origins that the answers
+     * come from (none: the page over HTTPS).
      */
-    private const string PROFILE = 'default';
-
     public function __construct(
         private readonly CredentialRecordRepositoryInterface $credentialRepository,
         private readonly PublicKeyCredentialUserEntityRepositoryInterface $userEntityRepository,
-        private readonly PublicKeyCredentialRequestOptionsFactory $optionsFactory,
-        private readonly AuthenticatorAssertionResponseValidator $validator,
-        private readonly SerializerInterface $serializer,
-        private readonly NormalizerInterface $normalizer,
+        private readonly WebauthnOptionsResponse $options,
+        private readonly WebauthnResponseVerifier $verifier,
         private readonly RequestStack $requestStack,
+        private readonly array $allowedOrigins,
     ) {
     }
 
@@ -80,90 +78,79 @@ final class PasskeyMethod implements SudoMethodInterface
 
     public function isAvailableFor(UserInterface $user): bool
     {
-        return $this->credentialsOf($user) !== [];
+        $userEntity = $this->userEntityOf($user);
+
+        return $userEntity !== null && $this->credentialRepository->findAllForUserEntity($userEntity) !== [];
     }
 
     public function challenge(UserInterface $user): array
     {
-        $credentials = $this->credentialsOf($user);
-        if ($credentials === []) {
+        $userEntity = $this->userEntityOf($user);
+        if ($userEntity === null || $this->credentialRepository->findAllForUserEntity($userEntity) === []) {
             throw new LogicException('The user has no passkey: the method is not available for them.');
         }
 
-        $options = $this->optionsFactory->create(
-            self::PROFILE,
-            array_map(static fn (CredentialRecord $credential) => $credential->getPublicKeyCredentialDescriptor(), $credentials),
-            AuthenticatorSelectionCriteria::USER_VERIFICATION_REQUIREMENT_REQUIRED,
-        );
+        $request = $this->requestStack->getCurrentRequest();
+        if ($request === null || !$request->hasSession()) {
+            throw new LogicException('The challenge of a passkey is given in a request with a session.');
+        }
 
-        $this->requestStack->getSession()->set(self::SESSION_KEY, $this->serializer->serialize($options, 'json'));
+        // The passkeys of the user are asked for: the user is known, so there
+        // are no fake credentials to hide which users exist.
+        $response = $this->options
+            ->forRequest($request->getHost())
+            ->withUser($userEntity)
+            ->withUserVerification(AuthenticatorSelectionCriteria::USER_VERIFICATION_REQUIREMENT_REQUIRED)
+            ->withFakeCredentialGenerator(null)
+            ->withScope(self::SCOPE)
+            ->build($request);
 
-        /** @var array<string, mixed> $normalized */
-        $normalized = $this->normalizer->normalize($options, 'json');
+        /** @var array<string, mixed> $challenge */
+        $challenge = json_decode((string) $response->getContent(), true, flags: JSON_THROW_ON_ERROR);
 
-        return $normalized;
+        return $challenge;
     }
 
     public function verify(UserInterface $user, string $response): bool
     {
         $request = $this->requestStack->getCurrentRequest();
-        if ($request === null || !$request->hasSession()) {
+        $userEntity = $this->userEntityOf($user);
+        if ($request === null || !$request->hasSession() || $userEntity === null) {
             return false;
         }
 
-        // The challenge is used once, whatever the answer.
-        $stored = $request->getSession()->remove(self::SESSION_KEY);
-        $userEntity = $this->userEntityRepository->findOneByUsername($user->getUserIdentifier());
-        if (!is_string($stored) || $userEntity === null) {
-            return false;
-        }
+        // The verifier reads the answer as the JSON body of a request: the form
+        // of sudo mode sends it in its field.
+        $answer = Request::create($request->getSchemeAndHttpHost(), 'POST', server: ['CONTENT_TYPE' => 'application/json'], content: $response);
+        $verifier = $this->verifier
+            ->forAssertion($request->getHost())
+            ->withScope(self::SCOPE)
+            ->withAllowedOrigins($this->allowedOrigins);
 
-        // What the browser sent, and what was kept, are read by the bundle of
-        // WebAuthn: anything that it cannot read is not a valid answer.
+        // The verifier checks the signature, the challenge (once), the origin,
+        // that the user was verified, and that the passkey is of the user of
+        // the challenge, which must be this one.
         try {
-            $options = $this->serializer->deserialize($stored, PublicKeyCredentialRequestOptions::class, 'json');
-            $credential = $this->serializer->deserialize($response, PublicKeyCredential::class, 'json');
-        } catch (Exception) {
+            $result = $verifier->verify($answer);
+        } catch (HttpExceptionInterface|WebauthnAuthenticationFailureException) {
             return false;
         }
-
-        // A passkey that answers a challenge gives an assertion (a new passkey
-        // would give an attestation).
-        if (!$credential->response instanceof AuthenticatorAssertionResponse) {
-            return false;
-        }
-
-        $record = $this->credentialRepository->findOneByCredentialId($credential->rawId);
-        if ($record === null) {
-            return false;
-        }
-
-        // The validator checks the signature, the challenge, the origin, that the
-        // user was verified and that the passkey is of this user entity.
-        try {
-            $record = $this->validator->check($record, $credential->response, $options, $request->getHost(), $userEntity->id);
-        } catch (Exception) {
+        if ($result->userEntity?->id !== $userEntity->id) {
             return false;
         }
 
         if ($this->credentialRepository instanceof CanSaveCredentialRecord) {
-            $this->credentialRepository->saveCredentialRecord($record);
+            $this->credentialRepository->saveCredentialRecord($result->credentialRecord);
         }
 
         return true;
     }
 
     /**
-     * The passkeys of the user.
-     *
-     * @return list<CredentialRecord>
+     * The user entity of WebAuthn of the user, or null when there is none.
      */
-    private function credentialsOf(UserInterface $user): array
+    private function userEntityOf(UserInterface $user): ?PublicKeyCredentialUserEntity
     {
-        $userEntity = $this->userEntityRepository->findOneByUsername($user->getUserIdentifier());
-
-        return $userEntity !== null
-            ? array_values($this->credentialRepository->findAllForUserEntity($userEntity))
-            : [];
+        return $this->userEntityRepository->findOneByUsername($user->getUserIdentifier());
     }
 }

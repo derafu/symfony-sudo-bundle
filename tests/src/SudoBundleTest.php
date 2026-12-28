@@ -98,6 +98,7 @@ final class SudoBundleTest extends TestCase
             self::assertSame('@DerafuSudo/layout.html.twig', $container->getParameter('derafu.sudo.layout'));
             self::assertNull($container->getParameter('derafu.sudo.login_route'));
             self::assertSame('/', $container->getParameter('derafu.sudo.default_target'));
+            self::assertSame([], $container->getParameter('derafu.sudo.passkey.allowed_origins'));
         } finally {
             $kernel->shutdown();
         }
@@ -105,7 +106,7 @@ final class SudoBundleTest extends TestCase
 
     public function testTheConfigurationOfTheApplicationReachesTheServices(): void
     {
-        $kernel = new Kernel(['ttl' => 120, 'layout' => 'base.html.twig', 'login_route' => 'login', 'default_target' => '/home?welcome=1', 'attempts' => ['limit' => 2, 'interval' => 60]]);
+        $kernel = new Kernel(['ttl' => 120, 'layout' => 'base.html.twig', 'login_route' => 'login', 'default_target' => '/home?welcome=1', 'attempts' => ['limit' => 2, 'interval' => 60], 'passkey' => ['allowed_origins' => ['https://app.example', 'http://localhost:8000']]]);
         try {
             $kernel->boot();
             $container = $kernel->getContainer();
@@ -114,6 +115,7 @@ final class SudoBundleTest extends TestCase
             self::assertSame('base.html.twig', $container->getParameter('derafu.sudo.layout'));
             self::assertSame('login', $container->getParameter('derafu.sudo.login_route'));
             self::assertSame('/home?welcome=1', $container->getParameter('derafu.sudo.default_target'));
+            self::assertSame(['https://app.example', 'http://localhost:8000'], $container->getParameter('derafu.sudo.passkey.allowed_origins'));
 
             // The limiter of the attempts has the limit of the application.
             $testContainer = $container->get('test.service_container');
@@ -126,6 +128,24 @@ final class SudoBundleTest extends TestCase
             self::assertFalse($user->consume()->isAccepted());
         } finally {
             $kernel->shutdown();
+        }
+    }
+
+    public function testTheOptionsCanComeFromEnvironmentVariables(): void
+    {
+        putenv('DERAFU_SUDO_TEST_TTL=120');
+        putenv('DERAFU_SUDO_TEST_ALLOWED_ORIGINS=https://app.example,http://localhost:8000');
+        $kernel = new Kernel(['ttl' => '%env(int:DERAFU_SUDO_TEST_TTL)%', 'passkey' => ['allowed_origins' => '%env(csv:DERAFU_SUDO_TEST_ALLOWED_ORIGINS)%']]);
+        try {
+            $kernel->boot();
+            $container = $kernel->getContainer();
+
+            self::assertSame(120, $container->getParameter('derafu.sudo.ttl'));
+            self::assertSame(['https://app.example', 'http://localhost:8000'], $container->getParameter('derafu.sudo.passkey.allowed_origins'));
+        } finally {
+            $kernel->shutdown();
+            putenv('DERAFU_SUDO_TEST_TTL');
+            putenv('DERAFU_SUDO_TEST_ALLOWED_ORIGINS');
         }
     }
 
@@ -269,6 +289,9 @@ final class SudoBundleTest extends TestCase
         yield 'a default target with a backslash' => [['default_target' => '/a\\b']];
         yield 'an empty default target' => [['default_target' => '']];
         yield 'a default target that is not text' => [['default_target' => 123]];
+        yield 'allowed origins that are not a list' => [['passkey' => ['allowed_origins' => 'https://app.example']]];
+        yield 'an empty allowed origin' => [['passkey' => ['allowed_origins' => ['']]]];
+        yield 'an allowed origin that is not text' => [['passkey' => ['allowed_origins' => [['https://app.example']]]]];
         yield 'an unknown option' => [['unknown' => 'value']];
     }
 

@@ -62,6 +62,35 @@ final class PasskeyMethodTest extends FunctionalTestCase
         $this->inRequest($this->newSession(), fn () => $this->method()->challenge($this->user($user)));
     }
 
+    public function testThereIsNoChallengeOutsideOfARequest(): void
+    {
+        $user = $this->createUser('pm-nochallengerequest');
+        $this->addPasskey($user);
+
+        $this->expectException(LogicException::class);
+        $this->expectExceptionMessage('The challenge of a passkey is given in a request with a session.');
+
+        $this->method()->challenge($this->user($user));
+    }
+
+    public function testThereIsNoChallengeInARequestWithoutASession(): void
+    {
+        $user = $this->createUser('pm-nochallengesession');
+        $this->addPasskey($user);
+        $requestStack = self::service(RequestStack::class);
+        $this->assertInstanceOf(RequestStack::class, $requestStack);
+        $requestStack->push(Request::create('/'));
+
+        try {
+            $this->expectException(LogicException::class);
+            $this->expectExceptionMessage('The challenge of a passkey is given in a request with a session.');
+
+            $this->method()->challenge($this->user($user));
+        } finally {
+            $requestStack->pop();
+        }
+    }
+
     public function testNothingIsVerifiedOutsideOfARequest(): void
     {
         $user = $this->createUser('pm-norequest');
@@ -87,6 +116,20 @@ final class PasskeyMethodTest extends FunctionalTestCase
         $users->remove($user);
 
         $this->assertFalse($this->verifyIn($session, $user, $passkey->answer($options, counter: 2)));
+    }
+
+    public function testTheAnswerToTheChallengeOfAnotherUserOfTheSessionIsRejected(): void
+    {
+        // The session asked for the challenge of one user (as when an admin
+        // switches to another user), and the answer is checked for another.
+        $admin = $this->createUser('pm-admin');
+        $passkey = $this->addPasskey($admin);
+        $other = $this->createUser('pm-switched');
+        $this->addPasskey($other);
+        $session = $this->newSession();
+        $options = $this->challengeOf($admin, $session);
+
+        $this->assertFalse($this->verifyIn($session, $other, $passkey->answer($options, counter: 1)));
     }
 
     private function method(): PasskeyMethod

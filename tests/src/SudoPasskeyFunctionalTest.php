@@ -72,16 +72,8 @@ use Symfony\Component\HttpFoundation\Session\Session;
 #[CoversClass(SudoRejectedException::class)]
 #[CoversClass(SudoRequiredException::class)]
 #[CoversClass(TooManySudoAttemptsException::class)]
-final class SudoPasskeyFunctionalTest extends FunctionalTestCase
+final class SudoPasskeyFunctionalTest extends PasskeyFunctionalTestCase
 {
-    private const string SUDO_KEY = '_derafu_sudo.granted';
-
-    private const string CHALLENGE = '/auth/sudo/method/passkey/challenge';
-
-    private const string CONFIRM = '/auth/sudo/method/passkey/confirm';
-
-    private const string WRONG = 'Your identity could not be confirmed.';
-
     public function testTheStatusOffersThePasskeyOnlyToTheUsersThatHaveOne(): void
     {
         $with = $this->createUser('pk-status');
@@ -184,6 +176,21 @@ final class SudoPasskeyFunctionalTest extends FunctionalTestCase
         $response = $this->confirmWith($user, $session, $passkey->answer($this->challenge($user, $session), origin: 'https://evil.test'));
 
         $this->assertRejected($response, $user, $session);
+    }
+
+    public function testWithoutAllowedOriginsTheAnswerComesFromThePageOverHttps(): void
+    {
+        $user = $this->createUser('pk-default-origin');
+        $passkey = $this->addPasskey($user);
+        $session = $this->openSession($user);
+
+        // The same host, over HTTP: not the page.
+        foreach (['http://localhost', 'http://localhost:8765'] as $origin) {
+            $response = $this->confirmWith($user, $session, $passkey->answer($this->challenge($user, $session), origin: $origin));
+            $this->assertRejected($response, $user, $session, $origin);
+        }
+
+        $this->assertStatus(200, $this->confirmWith($user, $session, $passkey->answer($this->challenge($user, $session), origin: 'https://localhost')));
     }
 
     public function testAnAuthenticatorThatDidNotVerifyTheUserIsRejected(): void
@@ -494,48 +501,6 @@ final class SudoPasskeyFunctionalTest extends FunctionalTestCase
         $this->assertStringNotContainsString('sudo-methods', $page);
     }
 
-    /**
-     * A session of a user that has logged in, without the sudo mode of the login.
-     */
-    private function openSession(string $user): Session
-    {
-        $session = $this->newSession();
-        $this->call('GET', '/protected', $user, $session);
-        $session->remove(self::SUDO_KEY);
-
-        return $session;
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function sudoStatus(?string $user, Session $session): array
-    {
-        return $this->decode($this->call('GET', '/auth/sudo/status', $user, $session, server: ['HTTP_ACCEPT' => 'application/json']));
-    }
-
-    /**
-     * Asks for the challenge, as the script of the method does.
-     *
-     * @return array<string, mixed>
-     */
-    private function challenge(?string $user, Session $session): array
-    {
-        $response = $this->call('GET', self::CHALLENGE, $user, $session, server: ['HTTP_ACCEPT' => 'application/json']);
-        $this->assertStatus(200, $response);
-
-        return $this->decode($response);
-    }
-
-    /**
-     * Sends the answer the way the script of the dialog does: with the token of
-     * the status.
-     */
-    private function confirmWith(?string $user, Session $session, string $answer): Response
-    {
-        return $this->call('POST', self::CONFIRM, $user, $session, ['response' => $answer, '_csrf_token' => $this->token($user, $session)], ['HTTP_ACCEPT' => 'application/json']);
-    }
-
     private function confirmPassword(string $user, Session $session, string $password): Response
     {
         return $this->call('POST', '/auth/sudo/confirm', $user, $session, ['password' => $password, '_csrf_token' => $this->token($user, $session)], ['HTTP_ACCEPT' => 'application/json']);
@@ -548,36 +513,6 @@ final class SudoPasskeyFunctionalTest extends FunctionalTestCase
     private function sendPage(string $user, Session $session, string $action, string $answer): Response
     {
         return $this->call('POST', $action, $user, $session, ['response' => $answer, '_csrf_token' => $this->token($user, $session)]);
-    }
-
-    private function token(?string $user, Session $session): string
-    {
-        $csrf = $this->sudoStatus($user, $session)['csrf'];
-        $this->assertIsArray($csrf);
-        $this->assertIsString($csrf['token']);
-
-        return $csrf['token'];
-    }
-
-    private function assertRejected(Response $response, ?string $user, Session $session, string $context = ''): void
-    {
-        $this->assertStatus(422, $response, $context);
-        $this->assertSame(self::WRONG, $this->decode($response)['error'], $context);
-        if ($user !== null) {
-            $this->assertHasNoSudo($user, $session, $context);
-        }
-    }
-
-    /**
-     * @return array<string, mixed>
-     */
-    private function decode(Response $response): array
-    {
-        $data = json_decode((string) $response->getContent(), true);
-        $this->assertIsArray($data, (string) $response->getContent());
-
-        /** @var array<string, mixed> $data */
-        return $data;
     }
 
     /**

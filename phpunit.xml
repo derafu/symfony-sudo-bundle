@@ -23,7 +23,7 @@
     failOnPhpunitDeprecation="true"
     failOnNotice="true"
 >
-    <source>
+    <source ignoreSuppressionOfDeprecations="true">
         <include>
             <directory suffix=".php">src</directory>
         </include>

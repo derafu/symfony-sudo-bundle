@@ -34,6 +34,7 @@ use Derafu\SudoBundle\Service\SudoManager;
 use Derafu\SudoBundle\Service\SudoSubject;
 use Derafu\SudoBundle\Service\SudoTarget;
 use Derafu\SudoBundle\Twig\SudoGuardExtension;
+use Derafu\TestsSudoBundle\Fixture\FailedAttemptsRecorder;
 use Derafu\TestsSudoBundle\Fixture\PinFactor;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -69,16 +70,6 @@ use Symfony\Component\HttpFoundation\Session\Session;
 final class SudoFactorsFunctionalTest extends FunctionalTestCase
 {
     private const string SUDO_KEY = '_derafu_sudo.granted';
-
-    /**
-     * @var list<string>
-     */
-    private array $passwordFailed = [];
-
-    /**
-     * @var list<string>
-     */
-    private array $factorFailed = [];
 
     public function testThePageAsksForTheFactorsOfTheUserOnly(): void
     {
@@ -173,38 +164,32 @@ final class SudoFactorsFunctionalTest extends FunctionalTestCase
 
     public function testEachFailedAttemptDispatchesOneEventOfFailure(): void
     {
-        $this->passwordFailed = [];
-        $this->factorFailed = [];
-        $dispatcher = self::service('event_dispatcher');
-        $this->assertInstanceOf(\Symfony\Component\EventDispatcher\EventDispatcherInterface::class, $dispatcher);
-        $dispatcher->addListener(SudoPasswordFailed::class, function (SudoPasswordFailed $event): void {
-            $this->passwordFailed[] = $event->user->getUserIdentifier();
-        });
-        $dispatcher->addListener(SudoFactorFailed::class, function (SudoFactorFailed $event): void {
-            $this->factorFailed[] = $event->user->getUserIdentifier() . ':' . $event->factor;
-        });
+        $recorder = self::service(FailedAttemptsRecorder::class);
+        $this->assertInstanceOf(FailedAttemptsRecorder::class, $recorder);
+        $recorder->passwordFailed = [];
+        $recorder->factorFailed = [];
         $user = $this->createUser('pinevents');
         $session = $this->openSession($user);
 
         // A right password and a wrong factor.
         $this->confirm($user, $session, ['password' => self::PASSWORD, 'pin' => '0000']);
-        $this->assertSame([], $this->passwordFailed);
-        $this->assertSame(['pinevents:pin'], $this->factorFailed);
+        $this->assertSame([], $recorder->passwordFailed);
+        $this->assertSame(['pinevents:pin'], $recorder->factorFailed);
 
         // A wrong password and a wrong factor: the password is not checked.
         $this->confirm($user, $session, ['password' => 'not the password', 'pin' => '0000']);
-        $this->assertSame([], $this->passwordFailed);
-        $this->assertSame(['pinevents:pin', 'pinevents:pin'], $this->factorFailed);
+        $this->assertSame([], $recorder->passwordFailed);
+        $this->assertSame(['pinevents:pin', 'pinevents:pin'], $recorder->factorFailed);
 
         // A wrong password and a right factor.
         $this->confirm($user, $session, ['password' => 'not the password', 'pin' => PinFactor::PIN]);
-        $this->assertSame(['pinevents'], $this->passwordFailed);
-        $this->assertSame(['pinevents:pin', 'pinevents:pin'], $this->factorFailed);
+        $this->assertSame(['pinevents'], $recorder->passwordFailed);
+        $this->assertSame(['pinevents:pin', 'pinevents:pin'], $recorder->factorFailed);
 
         // A right attempt dispatches none.
         $this->confirm($user, $session, ['password' => self::PASSWORD, 'pin' => PinFactor::PIN]);
-        $this->assertSame(['pinevents'], $this->passwordFailed);
-        $this->assertSame(['pinevents:pin', 'pinevents:pin'], $this->factorFailed);
+        $this->assertSame(['pinevents'], $recorder->passwordFailed);
+        $this->assertSame(['pinevents:pin', 'pinevents:pin'], $recorder->factorFailed);
     }
 
     /**

@@ -5,6 +5,7 @@ composer.lock
 node_modules/
 test-results/
 playwright-report/
+tmp/
 
 # IDE and editor specific files.
 .idea/

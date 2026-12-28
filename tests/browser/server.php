@@ -57,7 +57,8 @@ if (!is_dir(Kernel::workDir())) {
 }
 
 $kernel = new Kernel(
-    ['login_route' => 'login'],
+    // The passkeys answer from the page of the server, over HTTP.
+    ['login_route' => 'login', 'passkey' => ['allowed_origins' => ['http://localhost:8765']]],
     ['session' => ['storage_factory_id' => 'session.storage.factory.native'], 'http_method_override' => true],
     debug: true,
     mountPath: (string) getenv('SUDO_MOUNT_PATH')

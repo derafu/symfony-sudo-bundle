@@ -24,6 +24,7 @@ use Derafu\TestsSudoBundle\Fixture\UserProvider;
 use OTPHP\TOTP;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpFoundation\Request;
@@ -67,6 +68,12 @@ abstract class FunctionalTestCase extends TestCase
 
     public static function setUpBeforeClass(): void
     {
+        // Between two requests the kernel resets the session listener of
+        // Symfony, which sets `$_SESSION` to an empty array. Defined here,
+        // outside the tests, it is part of the global state that PHPUnit saves
+        // before each test, and a request does not change it.
+        $_SESSION = [];
+
         (new Filesystem())->remove(Kernel::workDir());
         mkdir(Kernel::workDir(), 0777, true);
 
@@ -226,7 +233,7 @@ abstract class FunctionalTestCase extends TestCase
             sleep($remaining + 1);
         }
 
-        return TOTP::createFromSecret($secret)->now();
+        return TOTP::createFromSecret($secret, new NativeClock())->now();
     }
 
     /**

@@ -77,6 +77,27 @@ final class DerafuSudoBundle extends AbstractBundle
                         ->thenInvalid('The default target must be a path of the application: it starts with a single "/" and has no backslash or control character, got "%s".')
                     ->end()
                 ->end()
+                // The passkeys (with `web-auth/webauthn-symfony-bundle`).
+                ->arrayNode('passkey')
+                    ->addDefaultsIfNotSet()
+                    ->children()
+                        // The origins that the answers of the passkeys come from, as
+                        // `web-auth/webauthn-symfony-bundle` reads them
+                        // (`scheme://host[:port]`). Without them, only the page over
+                        // HTTPS, in its domain. A site served over HTTP (as
+                        // `http://localhost` in development) lists its origin. The
+                        // list can come from an environment variable
+                        // (`%env(csv:WEBAUTHN_ALLOWED_ORIGINS)%`), which an array node
+                        // of Symfony does not take.
+                        ->variableNode('allowed_origins')
+                            ->defaultValue([])
+                            ->validate()
+                                ->ifTrue(static fn (mixed $origins): bool => !is_array($origins) || !array_is_list($origins) || array_filter($origins, static fn (mixed $origin): bool => !is_string($origin) || $origin === '') !== [])
+                                ->thenInvalid('The allowed origins of the passkeys must be a list of origins (texts that are not empty), got %s.')
+                            ->end()
+                        ->end()
+                    ->end()
+                ->end()
             ->end()
         ;
     }
@@ -87,11 +108,17 @@ final class DerafuSudoBundle extends AbstractBundle
      */
     public function prependExtension(ContainerConfigurator $container, ContainerBuilder $builder): void
     {
-        // The configuration of the bundle, as its extension processes it.
+        // The attempts of the configuration of the bundle, as its extension
+        // processes them. Only the attempts: the other options can come from
+        // environment variables, which are not resolved yet.
+        $attempts = array_map(
+            static fn (mixed $config): array => is_array($config) ? array_intersect_key($config, ['attempts' => true]) : [],
+            $builder->getExtensionConfig($this->extensionAlias),
+        );
         /** @var array{attempts: array{limit: int, interval: int}} $config */
         $config = (new Processor())->processConfiguration(
             new Configuration($this, $builder, $this->extensionAlias),
-            $builder->getExtensionConfig($this->extensionAlias),
+            $attempts,
         );
 
         // The script of the guard (`sudo_guard()`) is served by AssetMapper.
@@ -121,7 +148,7 @@ final class DerafuSudoBundle extends AbstractBundle
      * the passkeys only when it has the bundle of `web-auth/webauthn-symfony-bundle`
      * (its repositories are what the method uses).
      *
-     * @param array{ttl: int, layout: string, login_route: string|null, default_target: non-empty-string} $config
+     * @param array{ttl: int, layout: string, login_route: string|null, default_target: non-empty-string, passkey: array{allowed_origins: list<non-empty-string>}} $config
      */
     public function loadExtension(array $config, ContainerConfigurator $configurator, ContainerBuilder $container): void
     {
@@ -144,5 +171,6 @@ final class DerafuSudoBundle extends AbstractBundle
         $parameters->set('derafu.sudo.layout', $config['layout']);
         $parameters->set('derafu.sudo.login_route', $config['login_route']);
         $parameters->set('derafu.sudo.default_target', $config['default_target']);
+        $parameters->set('derafu.sudo.passkey.allowed_origins', $config['passkey']['allowed_origins']);
     }
 }

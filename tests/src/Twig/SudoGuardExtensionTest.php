@@ -43,6 +43,6 @@ final class SudoGuardExtensionTest extends TestCase
 
         $this->assertCount(1, $functions);
         $this->assertSame('sudo_guard', $functions[0]->getName());
-        $this->assertSame(['html'], $functions[0]->getSafe(new \Twig\Node\Node()));
+        $this->assertSame(['html'], $functions[0]->getSafe(new \Twig\Node\Nodes()));
     }
 }
